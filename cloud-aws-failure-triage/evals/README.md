@@ -1,6 +1,6 @@
-# Evals for `aws-failure-triage`
+# Evals for `cloud-aws-failure-triage`
 
-Test cases for the `aws-failure-triage` skill. Each eval is a realistic user prompt — usually a pasted AWS error — paired with input files (where applicable) and expectations describing what a good response should contain. All three run offline: no AWS credentials are needed, and the evidence-gathering expectations are about which commands the response *proposes*.
+Test cases for the `cloud-aws-failure-triage` skill. Each eval is a realistic user prompt — usually a pasted AWS error — paired with input files (where applicable) and expectations describing what a good response should contain. All three run offline: no AWS credentials are needed, and the evidence-gathering expectations are about which commands the response *proposes*.
 
 ## Layout
 

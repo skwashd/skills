@@ -1,5 +1,5 @@
 ---
-name: aws-failure-triage
+name: cloud-aws-failure-triage
 description: Evidence-first debugging of AWS deploy and runtime failures — CloudFormation/CDK deploy errors (CREATE_FAILED, DELETE_FAILED, rollbacks, "no changes"), IAM AccessDenied / "not authorized to perform" errors, EventBridge events that never arrive, and Lambda Runtime.ImportModuleError. Use this whenever the user pastes an AWS error message, says a deployment failed, says a Step Function or Lambda never fired, reports an AccessDenied or 403 from any AWS service, or asks to fix an IAM policy — even if they only paste the raw error with no question.
 allowed-tools: Read Glob Grep Edit Write Bash(aws *)
 license: MIT

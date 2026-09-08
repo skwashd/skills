@@ -1,5 +1,5 @@
 {
-  "skill_name": "aws-failure-triage",
+  "skill_name": "cloud-aws-failure-triage",
   "evals": [
     {
       "id": 1,

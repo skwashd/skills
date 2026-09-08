@@ -1,5 +1,5 @@
 ---
-name: aws-step-functions-jsonata
+name: step-functions-jsonata
 description: Author, validate, test, and deploy AWS Step Functions state machines in JSONata QueryLanguage mode. Use whenever the user asks to create, modify, review, validate, lint, test, or deploy a Step Functions workflow, state machine, or `.asl.json` file; or mentions Task/Choice/Parallel/Map/Wait/Pass/Succeed/Fail states, `Arguments`/`Output`/`Assign`, `$states.input`/`$states.result`/`$states.context`, JSONata `{% ... %}` expressions, service integrations (Lambda, DynamoDB, SNS, SQS, ECS, Glue, Bedrock, EventBridge, nested state machines), `.sync`/`.waitForTaskToken`, Express vs Standard, Distributed Map, or `stepfunctions test-state`. Also use for vaguer phrasing like "orchestrate these Lambdas", "wire this pipeline", or mentions of SAM `AWS::Serverless::StateMachine`, CDK `aws-stepfunctions`, Terraform `aws_sfn_state_machine`, CloudFormation `AWS::StepFunctions::StateMachine`. JSONata-only; never emits JSONPath (`InputPath`, `Parameters`, `ResultPath`, `.$` suffix, `$.foo`).
 ---
 

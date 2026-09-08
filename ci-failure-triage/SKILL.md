@@ -42,7 +42,7 @@ Read the log and decide which of these you're looking at, because the fix strate
 1. **Code/config regression** — the change in this PR broke a check. Most common. Fix the code.
 2. **Runner/environment failure** — nothing in the repo changed, but the runner image, a preinstalled tool, network access, or disk did. Telltale sign: the same commit passed before, or the failure is in setup steps rather than your build. Read `references/runner-environment.md` — it has the playbooks (image/toolchain drift, shared-IP rate limiting, disk exhaustion, arm64, OIDC, cache).
 3. **Upstream release breakage** — a floating dependency (an action tag, `latest` image, unpinned package) picked up a new release. The log shows a version you didn't change.
-4. **Deploy-step failure** — the workflow succeeded until `terraform apply` / `cdk deploy` and the error is from AWS, not the workflow. Consult the `aws-failure-triage` skill.
+4. **Deploy-step failure** — the workflow succeeded until `terraform apply` / `cdk deploy` and the error is from AWS, not the workflow. Consult the `cloud-aws-failure-triage` skill.
 5. **Flaky test/infra** — check run history (`gh run list`) before concluding this; "flaky" claimed without evidence is usually a real bug.
 
 ## Step 3: Reproduce Locally
