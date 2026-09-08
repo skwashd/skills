@@ -175,8 +175,10 @@ pyrightconfig.json
 
 # End of https://www.toptal.com/developers/gitignore/api/python
 
-# Ignore AWS skills users choose to symlink themselves
+# Ignore platform provider skills users choose to symlink themselves
 aws*
+cloudflare*
 
 # Ignore personal skills that shouldn't be committed
 .private
+private*

@@ -13,15 +13,16 @@ Each skill lives in its own directory and follows the standard `SKILL.md` format
 ├── .external/           upstream repos, as git submodules
 │   └── <owner>-<repo>/
 ├── .private/            personal or client skills, gitignored
-├── aws-iam -> .external/…    AWS symlinks you create yourself, gitignored
-├── grilling -> .external/…   committed symlinks to skills inside submodules
+├── aws-iam -> .external/…             provider symlinks you create yourself, gitignored
+├── cloudflare-wrangler -> .external/…
+├── grilling -> .external/…            committed symlinks to skills inside submodules
 ├── handoff -> .external/…
 ├── playwright-cli -> .external/…
 ├── simple-english -> .external/…
 └── skill-creator -> .external/…
 ```
 
-Every installable skill is at the top level. Some are real directories. Others are symlinks into `.external/`. Symlinks that match `aws*` are the exception: you create them, and git ignores them (see [AWS skills](#aws-skills)). The install commands are the same for all of them. If you clone this repo as `~/.claude/skills`, that top level is your skills directory.
+Every installable skill is at the top level. Some are real directories. Others are symlinks into `.external/`. Symlinks that match `aws*` or `cloudflare*` are the exception: you create them, and git ignores them (see [Provider skills](#provider-skills)). The install commands are the same for all of them. If you clone this repo as `~/.claude/skills`, that top level is your skills directory.
 
 ## What's in the box
 
@@ -41,7 +42,7 @@ Evidence-first debugging of AWS deploy and runtime failures: CloudFormation/CDK 
 
 Three playbook references cover CloudFormation/CDK, IAM AccessDenied (the error-message anatomy plus classic traps like SSM's two-ARN-form requirement), and EventBridge (the producer → bus → rule → target walk). Fixes land in the Terraform or CDK code, least privilege always — never `"Action": "*"`.
 
-The directory name avoids the `aws` prefix because of this repo's ignore rule (see [AWS skills](#aws-skills)); the skill's registered name is `aws-failure-triage`.
+The name avoids the `aws` prefix because of this repo's ignore rule (see [Provider skills](#provider-skills)).
 
 Trigger phrases: a pasted AWS error, "the deploy failed", "AccessDenied", "my Step Function never fired", "fix this IAM policy".
 
@@ -211,24 +212,29 @@ The [What's in the box](#whats-in-the-box) section describes each skill and cred
 | `simple-english` | [AminBlg/SimpleEnglish](https://github.com/AminBlg/SimpleEnglish) | `skills/simple-english` |
 | `skill-creator` | [anthropics/skills](https://github.com/anthropics/skills) | `skills/skill-creator` |
 
-### AWS skills
+### Provider skills
 
-AWS ([@aws](https://github.com/aws)) publishes skills for its own services in [aws/agent-toolkit-for-aws](https://github.com/aws/agent-toolkit-for-aws). This repo pins the toolkit as a submodule at `.external/aws-agent-toolkit-for-aws`. The toolkit is large. It holds 23 core skills under `skills/core-skills/`, one per service area, from IAM to Bedrock. Specialised skills sit under `skills/specialized-skills/`, grouped by category, often one per service.
+Two platform vendors publish skills for their own services, and this repo pins both as submodules:
 
-The catalogue skills above are useful everywhere, so their symlinks are committed. The AWS skills are different. Each project needs a few of them, and no project needs the full set. So this repo commits no symlinks for them. You create your own, in your clone, for the skills that your current work needs:
+- AWS ([@aws](https://github.com/aws)) publishes [aws/agent-toolkit-for-aws](https://github.com/aws/agent-toolkit-for-aws), pinned at `.external/aws-agent-toolkit-for-aws`. The toolkit is large. It holds 23 core skills under `skills/core-skills/`, one per service area, from IAM to Bedrock. Specialised skills sit under `skills/specialized-skills/`, grouped by category, often one per service.
+- Cloudflare ([@cloudflare](https://github.com/cloudflare)) publishes [cloudflare/skills](https://github.com/cloudflare/skills), pinned at `.external/cloudflare-skills`. It holds 14 skills in a flat `skills/` directory, covering Workers, Wrangler, Durable Objects, the Agents SDK, Cloudflare One, and web performance. Cloudflare also ships the repo as a Claude Code plugin that bundles its MCP server; the upstream README covers that install path.
+
+The catalogue skills above are useful everywhere, so their symlinks are committed. The provider skills are different. Each project needs a few of them, and no project needs the full set. So this repo commits no symlinks for them. You create your own, in your clone, for the skills that your current work needs:
 
 ```bash
 ln -s .external/aws-agent-toolkit-for-aws/skills/core-skills/aws-iam aws-iam
-ln -s .external/aws-agent-toolkit-for-aws/skills/core-skills/aws-serverless aws-serverless
+ln -s .external/cloudflare-skills/skills/wrangler cloudflare-wrangler
 ```
 
-Git ignores these symlinks, because `.gitignore` holds the pattern `aws*` and almost every toolkit skill name starts with `aws`. Your selection stays local to each clone. `git status` stays clean, and an accidental `git add -A` cannot commit your links.
+Git ignores these symlinks, because `.gitignore` holds the patterns `aws*` and `cloudflare*`. Your selection stays local to each clone. `git status` stays clean, and an accidental `git add -A` cannot commit your links.
 
-The rule matches the pattern, not the toolkit. Some toolkit skills have names that do not start with `aws`, for example `amazon-bedrock` and `signing-in-to-aws`. A symlink to one of those shows as untracked. If you want a clean `git status`, add that name to `.gitignore`, under the `aws*` line.
+The ignore patterns match the symlink name, not the target. So prefix every link with the provider namespace, even when the upstream name drops it. Most AWS skill names already start with `aws`. Most Cloudflare names do not: `wrangler`, `durable-objects` and `workers-best-practices` carry product names. Link `cloudflare-wrangler` to `skills/wrangler`, and `aws-bedrock` to the toolkit's `amazon-bedrock`. The prefix keeps every link under an ignore pattern, and it shows where the skill came from.
 
-The pattern also sets a naming rule for this repo: a tracked skill must not have a directory name that matches `aws*`. When a directory name matches an ignore pattern, git hides new files inside that directory. This rule is why the Step Functions skill is [`step-functions-jsonata`](#step-functions-jsonata) and not `aws-step-functions-jsonata`, and why the AWS triage skill lives in [`cloud-aws-failure-triage`](#cloud-aws-failure-triage). The `name:` field in the frontmatter is unaffected — both skills keep their `aws-` names there.
+The link name becomes the skill name. Claude Code registers a skill under its directory name, and for a symlink that is the link's own name. The `name:` field in the frontmatter [does not need to match](https://code.claude.com/docs/en/skills), so the upstream files need no changes. The skill above runs as `cloudflare-wrangler`.
 
-The [`skills` CLI](#installing) cannot install the toolkit skills, because it only sees the committed top level of this repo. Use the [clone method](#clone-into-your-skills-directory), then make the links you need.
+The patterns also set a naming rule for this repo: a tracked skill must not have a directory name that matches `aws*` or `cloudflare*`. When a directory name matches an ignore pattern, git hides new files inside that directory. This rule is why the Step Functions skill is [`step-functions-jsonata`](#step-functions-jsonata) and not `aws-step-functions-jsonata`, and why the AWS triage skill lives in [`cloud-aws-failure-triage`](#cloud-aws-failure-triage).
+
+The [`skills` CLI](#installing) cannot install the provider skills, because it only sees the committed top level of this repo. Use the [clone method](#clone-into-your-skills-directory), then make the links you need.
 
 ### Cloning and updating
 
@@ -254,7 +260,7 @@ ln -s .external/<owner>-<repo>/skills/<skill-name> <skill-name>
 git add .gitmodules .external/<owner>-<repo> <skill-name>
 ```
 
-Read the upstream licence before you add the submodule. Then add a row to the catalogue above, and a credited description under [What's in the box](#whats-in-the-box). The symlink name must match the `name:` field of the skill, because Claude Code matches on the directory name.
+Read the upstream licence before you add the submodule. Then add a row to the catalogue above, and a credited description under [What's in the box](#whats-in-the-box). Claude Code registers the skill under the symlink name. Give the link the upstream skill's own name, so the skill keeps the name its author documented.
 
 ## Private skills
 
