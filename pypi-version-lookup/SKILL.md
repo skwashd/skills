@@ -177,24 +177,6 @@ try. This is the reason `--retry-all-errors` is deliberately absent: it would re
 - **Network timeout** — `--max-time 15` bounds this, and `--retry 3` backs off and tries again.
 - **Package doesn't exist** — curl returns a non-zero exit code thanks to `-f`. Detect it by testing the assignment directly (`if version=$(...)`) with `pipefail` set — **not** by checking `$?` after the pipeline, which reports jq's status. See "Detecting failure correctly" above.
 
-## Example usage
-
-Single package:
-
-```bash
-curl -sSf --retry 3 --max-time 15 -A "$PYPI_UA" \
-  "https://pypi.org/pypi/requests/json" | jq -er '.info.version'
-# → 2.34.2
-```
-
-With retry wrapper:
-
-```bash
-version=$(lookup_version "requests")
-echo "requests==${version}"
-# → requests==2.34.2
-```
-
 ## What `info.version` actually guarantees
 
 Worth knowing precisely, because it determines how much extra checking you need to do. The
