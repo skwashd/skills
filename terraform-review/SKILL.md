@@ -22,7 +22,7 @@ Many of these rules are enforced by the `dave-says` tflint plugin (`tflint-rules
 
 When reviewing Terraform code:
 
-1. **Run tflint first if shell access is available.** `tflint --recursive` with both the AWS and dave-says rulesets configured (see Section 13) will catch most of the mechanical issues this skill describes, complete with rule names you can cite back to the user. Some findings are autofixable via `tflint --fix`.
+1. **Run tflint first if shell access is available.** `tflint --recursive --config "$(pwd)/.tflint.hcl"` with both the AWS and dave-says rulesets configured (see Section 13) will catch most of the mechanical issues this skill describes, complete with rule names you can cite back to the user. Some findings are autofixable via `tflint --fix`.
 2. **Walk the categories below** for everything tflint can't see — comment quality, the "swiss army knife" module smell, output completeness, IAM policy structure, and other architectural concerns.
 3. **Group findings by severity** when reporting back: Critical, Warning, Suggestion. The full output format is described at the end of this document.
 
@@ -366,11 +366,13 @@ Before committing, run these checks in order:
 ```bash
 terraform fmt -recursive
 terraform validate
-tflint --init       # one-time, downloads configured plugins
-tflint --recursive
+tflint --init --config "$(pwd)/.tflint.hcl"       # one-time, downloads configured plugins
+tflint --recursive --config "$(pwd)/.tflint.hcl"
 ```
 
 `terraform fmt` ensures consistent formatting. `terraform validate` catches syntax and reference errors. `tflint` runs both the AWS and dave-says rulesets configured below.
+
+Pass the root config as an **absolute** `--config` path. `tflint --recursive` otherwise loads `.tflint.hcl` from each module directory, so a nested module without its own config runs without the AWS and dave-says rulesets and its findings go missing. `scripts/validate.sh` does this automatically unless you pass your own `--config` or set `TFLINT_CONFIG_FILE`.
 
 Use `tflint --fix` to auto-correct fixable issues. As of dave-says `0.4.0` four rules are autofixable:
 

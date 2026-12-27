@@ -29,6 +29,15 @@
 #   ./validate.sh --format=json
 #   ./validate.sh --minimum-failure-severity=error
 #   ./validate.sh --fix --format=compact
+#
+# Config: `tflint --recursive` loads `.tflint.hcl` from each module directory,
+# not from the directory you started in, so a nested module without its own
+# config would silently run without the AWS and dave-says rulesets. When a
+# root `.tflint.hcl` exists, this script passes its absolute path to every
+# tflint call (init, lint and fix) so the whole tree shares it. It does not
+# do this when you pass your own --config/-c or set TFLINT_CONFIG_FILE, or
+# when TFLINT_PER_MODULE_CONFIG=1, which keeps per-directory configs and
+# initialises them all with `tflint --recursive --init`.
 
 set -euo pipefail
 
@@ -47,12 +56,22 @@ fi
 FIX=0
 TFLINT_ARGS=()
 
+USER_CONFIG=0
 for arg in "$@"; do
   case "$arg" in
     --fix) FIX=1 ;;
+    --config|--config=*|-c|-c?*) USER_CONFIG=1; TFLINT_ARGS+=("$arg") ;;
     *) TFLINT_ARGS+=("$arg") ;;
   esac
 done
+
+CONFIG_ARGS=()
+INIT_ARGS=(--init)
+if [ "${TFLINT_PER_MODULE_CONFIG:-0}" = "1" ]; then
+  INIT_ARGS=(--recursive --init)
+elif [ "$USER_CONFIG" -eq 0 ] && [ -z "${TFLINT_CONFIG_FILE:-}" ] && [ -f .tflint.hcl ]; then
+  CONFIG_ARGS=(--config "$(pwd)/.tflint.hcl")
+fi
 
 if [ "$FIX" -eq 1 ]; then
   echo "==> $TF_BIN fmt -recursive (rewriting)"
@@ -65,15 +84,15 @@ fi
 echo "==> $TF_BIN validate"
 "$TF_BIN" validate
 
-echo "==> tflint --init"
-tflint --init
+echo "==> tflint ${INIT_ARGS[*]} ${CONFIG_ARGS[*]+"${CONFIG_ARGS[*]}"}"
+tflint "${INIT_ARGS[@]}" ${CONFIG_ARGS[@]+"${CONFIG_ARGS[@]}"}
 
 if [ "$FIX" -eq 1 ]; then
-  echo "==> tflint --recursive --fix"
-  tflint --recursive --fix ${TFLINT_ARGS[@]+"${TFLINT_ARGS[@]}"}
+  echo "==> tflint --recursive --fix ${CONFIG_ARGS[*]+"${CONFIG_ARGS[*]}"}"
+  tflint --recursive --fix ${CONFIG_ARGS[@]+"${CONFIG_ARGS[@]}"} ${TFLINT_ARGS[@]+"${TFLINT_ARGS[@]}"}
 else
-  echo "==> tflint --recursive"
-  tflint --recursive ${TFLINT_ARGS[@]+"${TFLINT_ARGS[@]}"}
+  echo "==> tflint --recursive ${CONFIG_ARGS[*]+"${CONFIG_ARGS[*]}"}"
+  tflint --recursive ${CONFIG_ARGS[@]+"${CONFIG_ARGS[@]}"} ${TFLINT_ARGS[@]+"${TFLINT_ARGS[@]}"}
 fi
 
 echo "✅ All checks passed."
