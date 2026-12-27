@@ -43,9 +43,9 @@ acli jira auth status
 If authentication has expired, stop and tell the user to run `acli jira auth login --web`.
 Do not attempt to authenticate on their behalf and do not handle their credentials.
 
-Since March 2026 acli requires site admins to re-authorise it per connected site, because
-of new OAuth scopes. If auth fails on a setup that previously worked, this is the likely
-cause — say so rather than assuming the login is simply stale.
+acli needs a site admin to authorise it for each connected site. If auth fails for a site
+that has not been authorised since its OAuth scopes changed, say so rather than assuming
+the login is simply stale.
 
 Then confirm the command surface, because `acli` changes and flags get added:
 
@@ -121,9 +121,8 @@ acli jira workitem create --generate-json
 
 This prints a **static example** of the JSON structure. There is no evidence it accepts
 `--project` or that it reflects a specific project's custom fields — the sibling
-`create-bulk` command documents the same flag as "prints an example JSON structure", and
-the only person known to have run it still had to supply his `customfield_NNNNN` by hand.
-Use it to confirm the top-level key names, not to discover fields.
+`create-bulk` command documents the same flag as "prints an example JSON structure". Use
+it to confirm the top-level key names, not to discover fields.
 
 If you do run it with `--project` and the output *is* project-specific, that is new
 information — tell the user, because it would be a better discovery route than (a).
