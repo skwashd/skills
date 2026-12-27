@@ -18,7 +18,9 @@ User: arn:aws:sts::123456789012:assumed-role/my-app-sfn-role/xyz
 
 ## Make the Minimal Change
 
-Add the single action against the properly scoped resource to the existing policy document for that role. No wildcards in Action or Resource. Match the file's existing style (aws_iam_policy_document data sources / structured statements — don't introduce `jsonencode()` into a codebase that avoids it).
+Add the single action against the properly scoped resource to the existing policy document for that role. No wildcards in Action, and no wildcard Resource where the action supports resource-level permissions.
+
+**When `"Resource": "*"` is required.** Some actions have no resource-level permissions. Their row in the [Service Authorization Reference](https://docs.aws.amazon.com/service-authorization/latest/reference/reference_policies_actions-resources-contextkeys.html) lists no resource type, and IAM only accepts `"*"` for them: `states:ListStateMachines`, most `ec2:Describe*`, `sts:GetCallerIdentity`. Check the action's row before deciding. A `ListStateMachines` denial needs `"Resource": "*"`. A `states:StartExecution` denial on a known state machine needs that machine's ARN, never `"*"`. For the wildcard case, put the one action in its own statement, add any condition keys the action supports (for example `aws:RequestedRegion`), and leave a comment that says the wildcard is required because the action has no resource types. Match the file's existing style (aws_iam_policy_document data sources / structured statements — don't introduce `jsonencode()` into a codebase that avoids it).
 
 Then check the same policy for siblings: an operation that needs `CreateDBSnapshot` will usually need the rest of its workflow (`CopyDBSnapshot`, `DeleteDBSnapshot`) — add the ones the code actually calls, and only those. This kills the serial whack-a-mole pattern where each deploy reveals one more missing action.
 

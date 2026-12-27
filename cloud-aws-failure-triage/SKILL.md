@@ -43,7 +43,7 @@ If the failure surfaced inside a CI/CD pipeline step rather than from a local de
 ## Fixing Style
 
 - Fix the infrastructure code (Terraform/CDK), not the console. A console hotfix disappears on the next deploy and creates drift; if an emergency console change is made, mirror it into code in the same session.
-- Least privilege always: an AccessDenied is never fixed with `"Action": "*"` or `"Resource": "*"`. Add the specific action against the specific resource format that action requires.
+- Least privilege always: an AccessDenied is never fixed with `"Action": "*"` or a broader resource than the action needs. Add the specific action against the specific resource format that action requires. The one exception is an action with no resource-level permissions (the Service Authorization Reference lists no resource type for it, e.g. `states:ListStateMachines`, `ec2:DescribeInstances`). AWS only accepts `"Resource": "*"` for those, so grant that single action on `"*"` in its own statement, add any condition keys the action supports, and write a comment saying why the wildcard is required.
 - When a policy validator flags a finding, the fix is to tighten the policy. A finding may only be suppressed with a written justification of why it is a false positive in this context — never to make the check pass.
 
 ## Reporting
