@@ -309,11 +309,12 @@ To link every private skill at the same time, run this loop:
 
 ```bash
 for skill in .private/*/; do
+  [ -d "$skill" ] || continue
   ln -sfn "${skill%/}" "$(basename "$skill")"
 done
 ```
 
-Run the loop again after you add a skill. The `-f` flag replaces a stale link. The `-n` flag stops `ln` from writing inside a directory that is already a symlink. Git shows each new symlink as untracked. If you want a clean `git status`, add the name of the symlink to `.gitignore`.
+The `[ -d ]` guard skips the unmatched pattern when `.private/` holds no skills, which otherwise creates a link literally named `*`. Run the loop again after you add a skill. The `-f` flag replaces a stale link. The `-n` flag stops `ln` from writing inside a directory that is already a symlink. Git shows each new symlink as untracked. If you want a clean `git status`, add the name of the symlink to `.gitignore`.
 
 If you cloned the repository somewhere other than `~/.claude/skills`, create the symlink in your skills directory instead:
 
