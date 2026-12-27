@@ -1,9 +1,12 @@
 """
 Thin wrapper around `aws stepfunctions test-state`.
 
-We test states one at a time. For states that require mocks (Map, Parallel,
-Activity, .sync, .sync:2, .waitForTaskToken), we emit a minimal success mock
-based on the Resource pattern so the state can exercise its I/O transforms.
+We test states one at a time. Every Task, Map and Parallel state is mocked
+by default, so this layer never calls a real service: test-state with a role
+and no mock really invokes the integration (a DynamoDB PutItem writes, an
+SNS Publish sends). Request-response Tasks are called for real only when the
+caller passes allow_live=True and a role ARN; `live_targets()` lists them so
+the caller can show what will be called before anything runs.
 
 This is a sanity-check layer, not a substitute for real integration tests.
 """
@@ -27,13 +30,30 @@ class TestStateResult:
     inspection: dict = field(default_factory=dict)
 
 
-def _needs_mock(state: dict) -> bool:
-    t = state.get("Type")
-    if t in ("Map", "Parallel"):
-        return True
-    if t == "Task":
-        return _arn.integration_pattern(state.get("Resource")) != _arn.REQUEST_RESPONSE
-    return False
+_MOCKABLE = ("Task", "Map", "Parallel")
+
+
+def _can_call_live(state: dict) -> bool:
+    """Only plain request-response Tasks can run unmocked; .sync, callbacks,
+    activities, Map and Parallel always need a mock."""
+    return (state.get("Type") == "Task"
+            and _arn.integration_pattern(state.get("Resource")) == _arn.REQUEST_RESPONSE)
+
+
+def _use_mock(state: dict, allow_live: bool, role_arn: str | None) -> bool:
+    if state.get("Type") not in _MOCKABLE:
+        return False
+    return not (allow_live and role_arn and _can_call_live(state))
+
+
+def live_targets(states: dict, allow_live: bool, role_arn: str | None) -> list[tuple[str, str]]:
+    """(state name, Resource) for every state that would be called for real."""
+    return [
+        (name, body.get("Resource", ""))
+        for name, body in states.items()
+        if isinstance(body, dict) and body.get("Type") in _MOCKABLE
+        and not _use_mock(body, allow_live, role_arn)
+    ]
 
 
 def _default_mock(state: dict) -> dict:
@@ -51,6 +71,7 @@ def run_one(
     role_arn: str | None,
     sample_input: dict | None,
     timeout_s: float = 30.0,
+    allow_live: bool = False,
 ) -> TestStateResult:
     cli = shutil.which("aws")
     if cli is None:
@@ -67,12 +88,9 @@ def run_one(
     if sample_input is not None:
         args.extend(["--input", json.dumps(sample_input)])
 
-    if _needs_mock(state_body):
+    if _use_mock(state_body, allow_live, role_arn):
         args.extend(["--mock", json.dumps(_default_mock(state_body))])
-    else:
-        if role_arn is None:
-            return TestStateResult(state_name=state_name, ok=False,
-                                   error="role-arn required for non-mocked test-state")
+    elif state_body.get("Type") in _MOCKABLE:
         args.extend(["--role-arn", role_arn])
 
     try:
@@ -113,10 +131,12 @@ def run_all(
     states: dict,
     role_arn: str | None,
     sample_input: dict | None = None,
+    allow_live: bool = False,
 ) -> list[TestStateResult]:
     results: list[TestStateResult] = []
     for name, body in states.items():
         if not isinstance(body, dict):
             continue
-        results.append(run_one(definition_str, name, body, role_arn, sample_input))
+        results.append(run_one(definition_str, name, body, role_arn, sample_input,
+                               allow_live=allow_live))
     return results

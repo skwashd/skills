@@ -7,7 +7,10 @@ Runs four layers, in order:
   L1  JSON Schema (JSONata-only, Draft 2020-12)
   L2  Graph + JSONata syntax + $states scope + IAM inference
   L3  `aws stepfunctions validate-state-machine-definition`   (needs creds)
-  L4  `aws stepfunctions test-state`, per state, with mocks    (opt-in, needs creds)
+  L4  `aws stepfunctions test-state`, per state, mocked        (opt-in, needs creds)
+      Every Task/Map/Parallel is mocked. Real service calls need both
+      --allow-live-calls and --role-arn, and the targets are listed first.
+      L4 does not run when L1, L2 or L3 reported errors.
 
 Exit codes:
   0  clean (L1+L2 passed; L3/L4 either passed or were skipped with a banner)
@@ -18,7 +21,9 @@ Exit codes:
 Usage:
   python scripts/validate.py workflow.asl.json
   python scripts/validate.py workflow.asl.json --target-type EXPRESS
-  python scripts/validate.py workflow.asl.json --test-states --role-arn arn:aws:iam::...:role/...
+  python scripts/validate.py workflow.asl.json --test-states
+  python scripts/validate.py workflow.asl.json --test-states --allow-live-calls \
+      --role-arn arn:aws:iam::...:role/...   # really invokes request-response Tasks
   python scripts/validate.py workflow.asl.json --json         # machine-readable output
 """
 from __future__ import annotations
@@ -82,6 +87,8 @@ class ValidateReport:
     aws_validate_diagnostics: list[dict] = field(default_factory=list)
     aws_validate_unavailable_reason: str = ""
     test_state_results: list[dict] = field(default_factory=list)
+    test_state_skipped_reason: str = ""
+    live_call_targets: list[dict] = field(default_factory=list)
     creds_reason: str = ""
     creds_ok: bool = False
     dynamic_skipped: bool = False
@@ -183,10 +190,11 @@ def _aws_validate_from_path(path: str, target_type: str):
     return _aws_validate.run(path, target_type)
 
 
-def run_layer_4(definition_str: str, doc: dict, role_arn: str | None) -> list[dict]:
+def run_layer_4(definition_str: str, doc: dict, role_arn: str | None,
+                allow_live: bool = False) -> list[dict]:
     import _aws_test_state
     results = _aws_test_state.run_all(
-        definition_str, doc.get("States") or {}, role_arn
+        definition_str, doc.get("States") or {}, role_arn, allow_live=allow_live
     )
     return [
         {
@@ -238,8 +246,13 @@ def _print_human(report: ValidateReport, show_iam: bool) -> None:
             )
             print(f"  {label} [{d.get('code','')}] {d.get('location','')}: {d.get('message','')}")
 
+    if report.test_state_skipped_reason:
+        _print_banner("Layer 4 — test-state (per state)")
+        print(_c("33", f"  ⚠ skipped: {report.test_state_skipped_reason}"))
     if report.test_state_results:
         _print_banner("Layer 4 — test-state (per state)")
+        for t in report.live_call_targets:
+            print(_c("33", f"  ⚠ LIVE call: {t['state_name']} → {t['resource']}"))
         for r in report.test_state_results:
             icon = _c("32", "✓") if r["ok"] else _c("31", "✗")
             line = f"  {icon} {r['state_name']} status={r['status']}"
@@ -272,9 +285,20 @@ def _print_json(report: ValidateReport) -> None:
             "skipped_reason": report.aws_validate_unavailable_reason,
         },
         "test_state_results": report.test_state_results,
+        "test_state_skipped_reason": report.test_state_skipped_reason,
+        "live_call_targets": report.live_call_targets,
         "credentials": {"ok": report.creds_ok, "reason": report.creds_reason},
         "iam_policy": report.iam_policy,
     }, indent=2))
+
+
+def _has_blocking_errors(report: ValidateReport) -> bool:
+    return bool(report.schema_errors) or bool(report.jsonata_errors) or any(
+        i.severity == "error" for i in report.issues
+    ) or any(
+        (d.get("severity", "ERROR")).upper().startswith("ERROR")
+        for d in report.aws_validate_diagnostics
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -288,14 +312,19 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--target-type", choices=["STANDARD", "EXPRESS"], default="STANDARD")
     ap.add_argument("--test-states", action="store_true",
                     help="also run `aws stepfunctions test-state` per state (requires creds)")
+    ap.add_argument("--allow-live-calls", action="store_true",
+                    help="with --test-states, call request-response Tasks for real instead "
+                         "of mocking them (needs --role-arn; really invokes the services)")
     ap.add_argument("--role-arn",
-                    help="execution-role ARN for non-mocked test-state calls")
+                    help="execution-role ARN, used only with --allow-live-calls")
     ap.add_argument("--json", action="store_true", help="emit JSON instead of human output")
     ap.add_argument("--show-iam", action="store_true",
                     help="print proposed IAM execution-role policy")
     ap.add_argument("--no-aws", action="store_true",
                     help="skip L3/L4 even if creds are present")
     args = ap.parse_args(argv)
+    if args.allow_live_calls and not (args.test_states and args.role_arn):
+        ap.error("--allow-live-calls needs --test-states and --role-arn")
 
     try:
         with open(args.path) as f:
@@ -332,7 +361,21 @@ def main(argv: list[str]) -> int:
             else:
                 report.aws_validate_diagnostics = res.diagnostics
             if args.test_states:
-                report.test_state_results = run_layer_4(raw, doc, args.role_arn)
+                if _has_blocking_errors(report):
+                    report.test_state_skipped_reason = (
+                        "earlier layers reported errors; fix them before test-state")
+                else:
+                    import _aws_test_state
+                    report.live_call_targets = [
+                        {"state_name": n, "resource": r}
+                        for n, r in _aws_test_state.live_targets(
+                            doc.get("States") or {}, args.allow_live_calls, args.role_arn)
+                    ]
+                    for t in report.live_call_targets:
+                        print(f"LIVE test-state call: {t['state_name']} → {t['resource']}",
+                              file=sys.stderr)
+                    report.test_state_results = run_layer_4(
+                        raw, doc, args.role_arn, allow_live=args.allow_live_calls)
         else:
             report.aws_validate_unavailable_reason = f"no credentials: {reason}"
             report.dynamic_skipped = True

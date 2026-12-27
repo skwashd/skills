@@ -90,7 +90,7 @@ The validator runs four layers:
 | L1 | JSON Schema (JSONata-only) | yes | **yes** |
 | L2 | Graph + JSONata syntax + `$states` scope + IAM inference | yes | **yes** |
 | L3 | `aws stepfunctions validate-state-machine-definition` | needs creds | if creds present |
-| L4 | `aws stepfunctions test-state` per state (with mocks) | needs creds | opt-in with `--test-states` |
+| L4 | `aws stepfunctions test-state` per state, every Task/Map/Parallel mocked | needs creds | opt-in with `--test-states`; skipped if L1–L3 report errors |
 
 The validator probes for AWS credentials and skips L3/L4 with a clear banner if none are found. Exit codes: `0` = clean, `1` = errors, `2` = warnings-only, `3` = clean locally but dynamic layers skipped.
 
@@ -218,8 +218,13 @@ The validator enforces this. **None of these may appear in any ASL this skill pr
 # Validate a single file (default)
 python scripts/validate.py workflow.asl.json
 
-# Validate and run AWS dynamic per-state tests (opt-in; needs credentials)
+# Validate and run AWS dynamic per-state tests (opt-in; needs credentials).
+# Every Task, Map and Parallel is mocked, so nothing is invoked.
 python scripts/validate.py workflow.asl.json --test-states
+
+# Only when the user explicitly asks for real calls: request-response Tasks
+# really run (writes write, publishes publish). Targets are listed first.
+python scripts/validate.py workflow.asl.json --test-states --allow-live-calls --role-arn <role-arn>
 
 # Validate expecting an Express target (stricter — rejects .sync, .waitForTaskToken, Distributed Map)
 python scripts/validate.py workflow.asl.json --target-type EXPRESS
