@@ -25,7 +25,7 @@ If the state machine is long-lived, move to real IaC so drift and audit are mana
 
 The `deploy.sh` script:
 
-1. Runs `envsubst` on the ASL to fill in any `${Placeholder}` tokens from environment variables.
+1. Runs the generated `render_asl.py` to fill in the `${Placeholder}` tokens found at emit time from environment variables. It parses the ASL as JSON, replaces only those exact braced tokens and fails if any of them is unset.
 2. Creates (idempotently) an IAM role named `<n>-execution-role`, attaches the inferred inline policy from `policy.json`.
 3. Waits ~10s for IAM eventual consistency.
 4. Creates (idempotently) a log group at `/aws/vendedlogs/states/<n>` with 14-day retention.
@@ -44,7 +44,7 @@ Each `${Placeholder}` in the ASL maps to an environment variable of the same nam
 
 ## Gotchas
 
-**No native substitution.** `envsubst` does the work. If you need more complex templating (conditionals, numeric validation), use one of the IaC tools instead.
+**Never use `envsubst` on an ASL file.** Unrestricted `envsubst` replaces every `$name` and `${name}`, so `$states.input` becomes `.input` and `$count(...)` becomes `(...)`. That breaks almost every JSONata expression, and a variable that happens to be set in your shell gets injected instead. `render_asl.py` touches only the explicit `${Placeholder}` tokens. If you need more complex templating (conditionals, numeric validation), use one of the IaC tools instead.
 
 **`CreateStateMachine` is idempotent** only on `(name, definition, type, LoggingConfiguration, TracingConfiguration, EncryptionConfiguration)`. If all of those match, the API returns the existing ARN. Different `roleArn` or `tags` are silently ignored on re-create.
 

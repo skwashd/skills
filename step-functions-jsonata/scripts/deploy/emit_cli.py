@@ -4,9 +4,12 @@ Emit a plain AWS CLI shell script that creates or updates a Step Functions
 state machine. Useful for one-off deployments, CI pipelines without an IaC
 tool, or smoke-testing a freshly authored ASL.
 
-The emitter writes three files: a deploy.sh, the ASL file, and an inline IAM
-policy document. Substitutions (${Placeholder}) in the ASL are handled via
-envsubst on a copy of the file before upload.
+The emitter writes four files: a deploy.sh, the ASL file, an inline IAM
+policy document and render_asl.py. Substitutions (${Placeholder}) in the ASL
+are filled from environment variables by render_asl.py, which parses the ASL
+as JSON and replaces only the exact ${Name} tokens found at emit time. It does
+not use envsubst: envsubst also rewrites unbraced names such as $states and
+$count, which would corrupt every JSONata expression.
 
 Usage:
     python scripts/deploy/emit_cli.py \
@@ -50,7 +53,9 @@ POLICY_FILE="policy.json"
 
 RENDERED_ASL="$(mktemp)"
 trap 'rm -f "$RENDERED_ASL"' EXIT
-envsubst < "${{ASL_FILE}}" > "${{RENDERED_ASL}}"
+# Only the listed ${{Name}} tokens are replaced; JSONata's $states, $count,
+# $myVar etc. are left alone. Fails if any listed variable is unset.
+python3 render_asl.py "${{ASL_FILE}}" "${{RENDERED_ASL}}"{placeholder_args}
 
 # -------------------------------------------------------------------
 # Step 2: create IAM role (idempotent)
@@ -106,6 +111,57 @@ fi
 """
 
 
+RENDER_ASL_PY = r'''#!/usr/bin/env python3
+"""Fill ${Name} placeholders in an ASL file from environment variables.
+
+usage: render_asl.py <in.asl.json> <out.asl.json> [Name ...]
+
+Only the exact ${Name} tokens for the listed names are replaced, and only
+inside JSON string values, so JSONata expressions such as
+{% $count($states.input.items) %} pass through untouched. A listed name
+that is not set in the environment is an error, as is any ${Name} left
+over after substitution.
+"""
+import json
+import os
+import re
+import sys
+
+
+def main(argv):
+    if len(argv) < 2:
+        sys.exit(__doc__)
+    src, dst, names = argv[0], argv[1], argv[2:]
+    missing = [n for n in names if n not in os.environ]
+    if missing:
+        sys.exit("render_asl: set these environment variables first: " + ", ".join(missing))
+    pat = re.compile(r"\$\{(" + "|".join(re.escape(n) for n in names) + r")\}") if names else None
+    leftover = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
+
+    def walk(o):
+        if isinstance(o, str):
+            return pat.sub(lambda m: os.environ[m.group(1)], o) if pat else o
+        if isinstance(o, dict):
+            return {walk(k): walk(v) for k, v in o.items()}
+        if isinstance(o, list):
+            return [walk(v) for v in o]
+        return o
+
+    with open(src) as f:
+        doc = walk(json.load(f))
+    text = json.dumps(doc, indent=2)
+    left = sorted(set(leftover.findall(text)))
+    if left:
+        sys.exit("render_asl: unresolved placeholders: " + ", ".join(left))
+    with open(dst, "w") as f:
+        f.write(text)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
+'''
+
+
 def _find_placeholders(asl_text: str) -> list[str]:
     pat = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
     return sorted(set(pat.findall(asl_text)))
@@ -148,13 +204,20 @@ def main(argv: list[str]) -> int:
         sfn_type=args.type,
         asl_basename=asl_basename,
         env_exports=env_exports,
+        placeholder_args="".join(f" {p}" for p in placeholders),
     )
     sh_path = os.path.join(args.outdir, "deploy.sh")
     with open(sh_path, "w") as f:
         f.write(sh)
     os.chmod(sh_path, os.stat(sh_path).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
+    render_path = os.path.join(args.outdir, "render_asl.py")
+    with open(render_path, "w") as f:
+        f.write(RENDER_ASL_PY)
+    os.chmod(render_path, os.stat(render_path).st_mode | stat.S_IXUSR)
+
     print(f"wrote {sh_path}")
+    print(f"wrote {render_path}")
     print(f"wrote {os.path.join(args.outdir, 'policy.json')}")
     print(f"wrote {os.path.join(args.outdir, asl_basename)}")
     if placeholders:
