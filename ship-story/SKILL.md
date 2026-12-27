@@ -36,7 +36,7 @@ criteria being met. Not when the code is written, not when the PR is merged, not
 the pipeline is green. When you have watched the thing work.
 
 This matters because the most common way agentic work fails is finishing early —
-reporting a correct-looking diff as a completed outcome. Hold the line on this.
+reporting a correct-looking diff as a completed outcome.
 
 ## Which tracker
 
@@ -254,8 +254,6 @@ Two things that look like failures and are not:
 Watch the deployment run to completion. A merged PR is not a deployed change.
 
 ### 8. Verify against the acceptance criteria
-
-This is the part that cannot be skipped or summarised.
 
 Work through the acceptance criteria one at a time. For each, run something that
 produces evidence.
