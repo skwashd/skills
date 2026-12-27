@@ -1,0 +1,8 @@
+.page { max-width: 480px; margin: 40px auto; font-family: system-ui; }
+.eyebrow { text-transform: uppercase; letter-spacing: 0.2em; font-size: 11px; color: #a78bfa; }
+.glow { background: linear-gradient(90deg, #7c3aed, #ec4899); -webkit-background-clip: text; color: transparent; text-shadow: 0 0 24px rgba(124, 58, 237, 0.5); }
+.lede, small, .fine { color: #b8bcc8; }
+input { width: 100%; padding: 10px; outline: none; border: 1px solid #ddd; }
+.plan { border: 1px solid #ddd; border-left: 4px solid #7c3aed; padding: 12px; cursor: pointer; }
+.plan.on { font-weight: 700; border-width: 3px; }
+.primary { background: linear-gradient(90deg, #7c3aed, #ec4899); color: #fff; }
