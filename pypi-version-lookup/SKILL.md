@@ -261,36 +261,30 @@ time, silently shifting the computed age by your timezone offset — which in Au
 to slip a 62-hour-old release past a 72-hour check.
 
 Take the earliest upload time across the release's files rather than `[0]`, since file order in
-the response is not guaranteed:
+the response is not guaranteed.
+
+**Use the bundled checker as the gate** rather than hand-rolled shell date arithmetic:
 
 ```bash
-set -o pipefail
-pkg="requests"
-json=$(curl -sSf --retry 3 --max-time 15 -A "$PYPI_UA" \
-         "https://pypi.org/pypi/${pkg}/json")
-version=$(jq -er '.info.version' <<<"$json")
-upload_time=$(jq -er '[.urls[].upload_time_iso_8601] | min' <<<"$json")
-
-age=$(( $(date -u +%s) - $(date -u -d "${upload_time}" +%s) ))
-if [ "$age" -lt 259200 ]; then   # 3 days
-  echo "${pkg}==${version} is only $((age/3600))h old; refusing to pin" >&2
-  exit 1
-fi
-echo "${pkg}==${version}"
+uv run --script check_versions.py --max-age-hours 72 requests
 ```
 
-Note this fetches the JSON once and queries it twice with a here-string, rather than making two
-requests for the same document.
+It exits non-zero, so nothing should be pinned, when the release is younger than 72 hours,
+when it is yanked, when the lookup fails, and when the upload time is **missing or
+unparseable**. That last case is the one shell versions get wrong. A release with no files
+makes `[.urls[].upload_time_iso_8601] | min` return `null`, `date -d null` fails, the
+arithmetic and the `[ "$age" -lt … ]` test error out, and execution falls through to the
+success branch. `set -o pipefail` does not help, because those are failed assignments and
+tests, not pipelines. A release exactly 72 hours old passes; anything younger fails. The
+checker uses `upload_time_iso_8601` and the earliest file, as described above, and needs
+no GNU `date`.
+
+If you must write the check in shell anyway, make every step fail closed. Exit on a
+`null` or unparseable time, and never let an arithmetic or test error reach the pin.
 
 If the latest release is too fresh, use the Index API to find the highest non-yanked version
 whose upload time is more than 3 days ago (see below) — `.releases` on the JSON API would also
 work but is deprecated.
-
-On macOS / BSD, `date -u -d` is not available. Use
-`python3 -c 'import datetime,sys; print(int(datetime.datetime.fromisoformat(sys.argv[1]).timestamp()))' "$upload_time"`
-as a portable replacement for the second `date` call. With `upload_time_iso_8601` this works
-directly — `fromisoformat` understands the trailing `Z` on Python 3.11+, and the result is
-correctly timezone-aware, which is not true if you feed it the bare `upload_time`.
 
 ## Looking up a specific version
 
