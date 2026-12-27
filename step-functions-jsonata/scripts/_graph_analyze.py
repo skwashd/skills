@@ -4,6 +4,10 @@ Structural analysis of a JSONata-mode ASL document.
 Checks performed:
   - StartAt exists in States
   - Every Next/Default/Catch[].Next references a real state in the same States map
+  - All of the above, recursively, for every Parallel branch and Map
+    ItemProcessor, each resolved in its own scope (a branch cannot reach a
+    parent's states). A Distributed Map's processor is checked against its
+    ProcessorConfig.ExecutionType rather than the parent's type.
   - Reachability: warn on unreachable states; error on missing terminals
   - Cycle detection (warn only — cycles are sometimes legitimate with Wait states)
   - Choice state has a Default (warn — without it you can hit States.NoChoiceMatched)
@@ -218,6 +222,26 @@ def _check_state(
     # Map — inline vs distributed checks
     if stype == "Map":
         _check_map(state, result, path, target_type)
+
+    # Nested machines: each Parallel branch and Map ItemProcessor is its own
+    # scope. Its transitions resolve only against its own States map.
+    if stype == "Parallel":
+        for i, branch in enumerate(state.get("Branches") or []):
+            if isinstance(branch, dict):
+                _analyze_machine(branch, result, f"{path}.Branches[{i}]",
+                                 target_type, in_distributed_map)
+    if stype == "Map":
+        proc = state.get("ItemProcessor")
+        if isinstance(proc, dict):
+            cfg = proc.get("ProcessorConfig") or {}
+            if cfg.get("Mode", "INLINE") == "DISTRIBUTED":
+                # Child executions run as their own workflow type.
+                child_type = cfg.get("ExecutionType")
+                child_type = child_type if child_type in ("STANDARD", "EXPRESS") else "STANDARD"
+                _analyze_machine(proc, result, f"{path}.ItemProcessor", child_type, True)
+            else:
+                _analyze_machine(proc, result, f"{path}.ItemProcessor",
+                                 target_type, in_distributed_map)
 
     # Scope: Catch[].Output may reference errorOutput; top-level Output must not.
     for i, catcher in enumerate(state.get("Catch") or []):
