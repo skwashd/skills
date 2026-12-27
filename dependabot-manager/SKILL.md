@@ -5,8 +5,7 @@ description: >
   mentions Dependabot, dependabot.yml, dependency version updates, automated dependency PRs, or wants to
   create, update, or review a Dependabot configuration. Also trigger when the user uploads or references
   a dependabot.yml file, asks about supported package ecosystems, or wants to add/remove ecosystems from
-  their Dependabot setup. Even if the user just says "set up Dependabot" or "add npm to my dependabot config",
-  use this skill.
+  their Dependabot setup.
 allowed-tools: Read Write Edit Glob Grep WebFetch
 license: MIT
 compatibility: >
