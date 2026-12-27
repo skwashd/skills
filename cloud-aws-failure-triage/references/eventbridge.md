@@ -10,8 +10,19 @@ producer → bus (PutEvents) → rule (pattern match) → [cross-bus target → 
 
 ## Step 1: Did the Event Reach the Bus?
 
-- Producer-side confirmation: `PutEvents` returns per-entry failures — check the producer's logs for `FailedEntryCount`.
-- Cheapest bus-side proof: temporarily add a catch-all debug rule (pattern `{"account":["<account-id>"]}`) targeting a CloudWatch log group, publish, read the log. This captures the event **exactly as the bus sees it** — which is the ground truth for step 2.
+Start with evidence that already exists. None of these change anything:
+
+- Producer-side confirmation: `PutEvents` returns per-entry failures — check the producer's logs for `FailedEntryCount` and the logged event payload.
+- Rule metrics: `MatchedEvents` and `TriggeredRules` for the rule in CloudWatch (`aws cloudwatch get-metric-statistics --namespace AWS/Events --metric-name MatchedEvents --dimensions Name=RuleName,Value=<rule> ...`). Zero matches while the producer reports success points at the pattern (Step 2).
+- Any existing archive on the bus (`aws events list-archives`), the target's DLQ, and the consumer's own logs.
+- A captured or logged event plus the rule's pattern, tested offline with `aws events test-event-pattern` (Step 2). This is usually enough to find the mismatch.
+
+**Live capture is a change to the account, not a read.** A temporary debug rule with a CloudWatch Logs target captures events exactly as the bus sees them. It also creates resources, may need a log-group resource policy, costs money, and copies event payloads (possibly personal or secret data) into logs. Any test event you publish to make it fire also reaches every existing rule that matches it. Propose it only when the read-only evidence above cannot answer the question, and only after the user explicitly agrees. When you propose it:
+
+- Scope the pattern to the event in question (its `source` and `detail-type`), never account-wide.
+- Use a log group created for this with a short retention (1 day), and name both so they are obviously temporary.
+- If you publish a test event, use synthetic data, and first check which existing rules match it (`aws events list-rules`, then `test-event-pattern` against each relevant pattern). Tell the user which consumers it will trigger.
+- State the cleanup up front, and do it even if the probe fails: `remove-targets`, `delete-rule`, delete the log group (and any resource policy you added). Then confirm with `list-rules --name-prefix` and `describe-log-groups` that nothing is left.
 
 ## Step 2: Does the Rule Pattern Actually Match the Event?
 
@@ -59,4 +70,4 @@ A transformer that produces output the target rejects fails at invocation, after
 
 ## Verify
 
-Publish one real event end-to-end and confirm the terminal effect (execution started, log line written). Then remove any debug rules you added — a leftover catch-all rule logging every event is cost and noise.
+Confirm the fix at the error surface. The cheapest check is the next real event and the rule's `Invocations`/`FailedInvocations` metrics, or the target's own effect (execution started, log line written). Publishing a test event end-to-end is a live action: do it only with the user's agreement, with synthetic data, knowing which consumers it reaches. If you created any debug rule, target, log group or resource policy, remove it and confirm it is gone, even if the investigation was abandoned partway.
