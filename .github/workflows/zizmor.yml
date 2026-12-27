@@ -1,0 +1,39 @@
+diff --git a/.github/workflows/zizmor.yml b/.github/workflows/zizmor.yml
+new file mode 100644
+index 0000000..7d7e87a
+--- /dev/null
++++ b/.github/workflows/zizmor.yml
+@@ -0,0 +1,33 @@
++# Runs zizmor on pull requests and pushes that touch .github/**, as
++# github-actions-security SKILL.md §7 requires. Keep the zizmor version at
++# 1.28.0 or above. Dependabot updates the action SHAs; the `version:` input is
++# not covered by it, so bump it by hand when a new zizmor release is out.
++
++name: Workflow security
++
++on:
++  pull_request:
++    paths:
++      - '.github/**'
++  push:
++    branches: [main]
++    paths:
++      - '.github/**'
++
++permissions: {}
++
++jobs:
++  zizmor:
++    runs-on: ubuntu-26.04
++    permissions:
++      contents: read
++    steps:
++      - name: Checkout repository
++        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++      - name: Run zizmor
++        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
++        with:
++          version: "1.33.1"        # pin the tool, not just the action
++          advanced-security: false

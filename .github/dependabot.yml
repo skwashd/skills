@@ -1,0 +1,13 @@
+version: 2
+updates:
+  # Keeps this repository's own workflows current. The pins quoted inside the
+  # skills are handled by .github/workflows/update-pins.yml instead.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "daily"
+    cooldown:
+      default-days: 3
+    labels:
+      - "dependencies"
+      - "actions"

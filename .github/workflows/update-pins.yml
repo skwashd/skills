@@ -1,0 +1,65 @@
+# Keeps the version pins quoted in the skills current: SHA-pinned actions, the
+# zizmor tool version and the tflint plugin versions. The script only adopts
+# releases that are at least three days old, and the change arrives as a pull
+# request for review.
+#
+# Needs "Allow GitHub Actions to create and approve pull requests" enabled in
+# the repository's Actions settings.
+name: Update pinned versions
+
+on:
+  schedule:
+    - cron: "17 20 * * 0" # Monday morning, Australian eastern time
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: update-pins
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Update pins and open a pull request
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the update branch
+      pull-requests: write # open the pull request
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Look up releases and rewrite pins
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # API reads only; lifts the rate limit
+        run: |
+          python3 .github/scripts/update_pins.py > "$RUNNER_TEMP/summary.md"
+          cat "$RUNNER_TEMP/summary.md"
+
+      - name: Open or refresh the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: automation/update-pins
+        run: |
+          if git diff --quiet; then
+            echo "Nothing to update." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git commit --all --message "Update pinned versions"
+          git push --force \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            "HEAD:refs/heads/${BRANCH}"
+
+          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr edit "$BRANCH" --body-file "$RUNNER_TEMP/summary.md"
+          else
+            gh pr create --head "$BRANCH" --base "$GITHUB_REF_NAME" \
+              --title "Update pinned versions" --body-file "$RUNNER_TEMP/summary.md"
+          fi
