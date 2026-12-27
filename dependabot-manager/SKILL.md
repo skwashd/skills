@@ -24,7 +24,7 @@ Generate and maintain `.github/dependabot.yml` files with standardized settings.
 
 ## Core Rules
 
-Every generated `dependabot.yml` **must** follow these rules — no exceptions:
+Every generated `dependabot.yml` follows these rules:
 
 1. **Only ecosystems the repo actually uses.** Detect which package managers are present (see "Detecting Ecosystems in Use" below) and write an entry for each one. Do **not** emit commented-out entries for unused ecosystems — they are noise, they go stale as GitHub adds ecosystems, and re-running this skill is cheaper than maintaining a catalogue in every repo. If the user explicitly asks for an ecosystem you found no evidence for, add it and say so.
 2. **Daily schedule.** Every entry uses `schedule.interval: "daily"`.
