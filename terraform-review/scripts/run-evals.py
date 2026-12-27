@@ -43,7 +43,6 @@ Exit codes:
 import argparse
 import json
 import os
-import re
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
@@ -107,15 +106,13 @@ def run_eval(client, eval_def: dict, skill_dir: Path, skill_content: str, model:
 
 GRADING_PROMPT = """You are grading a Claude response against a list of expectations.
 
-For each expectation, output a JSON object with these keys:
+For each expectation, add an object to "grades" with these keys:
   - "text": the expectation string verbatim
   - "verdict": one of "PASS", "FAIL", "PARTIAL"
   - "reason": a one-sentence justification
 
-Return a JSON array of these objects and nothing else. No prose, no markdown
-fences, no preamble. Be strict: PASS only if the response clearly satisfies
-the expectation; PARTIAL if it gestures at the right idea but misses detail;
-FAIL otherwise.
+Be strict: PASS only if the response clearly satisfies the expectation;
+PARTIAL if it gestures at the right idea but misses detail; FAIL otherwise.
 
 EXPECTATIONS:
 {expectations_json}
@@ -123,6 +120,27 @@ EXPECTATIONS:
 RESPONSE TO GRADE:
 {response}
 """
+
+GRADES_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "grades": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string"},
+                    "verdict": {"type": "string", "enum": ["PASS", "FAIL", "PARTIAL"]},
+                    "reason": {"type": "string"},
+                },
+                "required": ["text", "verdict", "reason"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["grades"],
+    "additionalProperties": False,
+}
 
 
 def grade_response(client, eval_def: dict, response_text: str, model: str) -> dict:
@@ -136,23 +154,16 @@ def grade_response(client, eval_def: dict, response_text: str, model: str) -> di
         model=model,
         max_tokens=4096,
         messages=[{"role": "user", "content": prompt}],
+        output_config={"format": {"type": "json_schema", "schema": GRADES_SCHEMA}},
     )
 
     text = "\n".join(b.text for b in completion.content if hasattr(b, "text")).strip()
 
-    # Defensive: strip markdown fences if the grader added them despite instructions
-    text = re.sub(r"^```(?:json)?\s*\n", "", text)
-    text = re.sub(r"\n```\s*$", "", text)
+    # Structured output is only guaranteed complete on a normal stop (not max_tokens or refusal).
+    if completion.stop_reason != "end_turn":
+        return {"error": f"grader stopped with {completion.stop_reason}", "raw": text}
 
-    try:
-        grades = json.loads(text)
-    except json.JSONDecodeError as exc:
-        return {"error": f"could not parse grader output: {exc}", "raw": text}
-
-    if not isinstance(grades, list):
-        return {"error": "grader did not return a JSON array", "raw": text}
-
-    return {"grades": grades}
+    return {"grades": json.loads(text)["grades"]}
 
 
 # ---------------------------------------------------------------------------
