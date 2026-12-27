@@ -360,7 +360,30 @@ def build_policy(perms: Permissions, include_logging: bool = True,
         statements.append(dict(_LOGGING))
     if include_xray:
         statements.append(dict(_XRAY))
-    return {"Version": "2012-10-17", "Statement": statements}
+    return {"Version": "2012-10-17", "Statement": unique_sids(statements)}
+
+
+def unique_sids(statements: list[dict]) -> list[dict]:
+    """Make every Sid alphanumeric and unique across the whole policy, as IAM
+    requires. The built-in CloudWatchLogs and XRay statements keep their
+    names; any other statement whose sanitised Sid is taken gets the lowest
+    free numeric suffix (GetItem, GetItem2, ...). Deterministic for a given
+    input order."""
+    def builtin(st: dict) -> bool:
+        return any(st.get("Sid") == b["Sid"] and st.get("Action") == b["Action"]
+                   for b in (_LOGGING, _XRAY))
+
+    taken = {st["Sid"] for st in statements if builtin(st)}
+    for st in statements:
+        if "Sid" not in st or builtin(st):
+            continue
+        base = _sid_safe(str(st["Sid"]))
+        sid, n = base, 2
+        while sid in taken:
+            sid, n = f"{base}{n}", n + 1
+        taken.add(sid)
+        st["Sid"] = sid
+    return statements
 
 
 def infer_policy(doc: dict, include_logging: bool = True,
@@ -424,7 +447,7 @@ def policy_for_emit(doc: dict, args: argparse.Namespace, include_logging: bool =
         print("WARNING: inferred policy does not cover:\n" + lines +
               ("\n(statements from --extra-iam were added)" if extra else ""), file=sys.stderr)
     policy = build_policy(perms, include_logging, include_xray)
-    policy["Statement"].extend(extra)
+    policy["Statement"] = unique_sids(policy["Statement"] + [dict(st) for st in extra])
     return policy
 
 
