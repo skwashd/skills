@@ -71,6 +71,6 @@ After touching any workflow file, run `zizmor` on it if it's available in the re
 How the fix lands matters:
 
 - Ask before committing if the user hinted they manage the branch themselves ("I'll rebase it", "I'll commit it"). Some fixes are wanted as **fixup commits against a named SHA** (`git commit --fixup <sha>`) — do that when asked.
-- After pushing, watch the run to completion: `gh run watch <run-id>` or re-check `gh pr checks`. The task is done when the run is green, not when the commit is pushed.
+- After pushing, watch the run to completion: `gh run watch <run-id> --exit-status` (without the flag it exits 0 on a failed run) or re-check `gh pr checks`. The task is done when the run is green, not when the commit is pushed.
 
 Report back: the failing step, the root cause in one sentence, what changed, and the green run's URL or status. If it's still red, say so and show the new error.
