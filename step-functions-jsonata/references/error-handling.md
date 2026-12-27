@@ -49,7 +49,7 @@ Key rules:
 - **`MaxDelaySeconds`** caps exponential growth so you don't end up with 8-minute waits.
 - **`JitterStrategy: "FULL"`** adds uniform-random delay jitter; always use it to prevent thundering herds.
 - **`States.ALL` must be the only entry in its `ErrorEquals`** and **must be the last retrier** in the array. It shadows everything after it. In practice you almost never want `States.ALL` in a Retry block — it just masks bugs.
-- Common service-specific retryable errors to consider: `DynamoDB.ThrottlingException`, `DynamoDB.ProvisionedThroughputExceededException`, `S3.SlowDown`, `EventBridge.EventBridgeException`, `SNS.SNSException`, `SQS.AWS.SimpleQueueService.NonExistentQueue` (no — that one is permanent; don't retry it).
+- Common service-specific retryable errors to consider: `DynamoDB.ThrottlingException`, `DynamoDB.ProvisionedThroughputExceededException`, `S3.SlowDown`, `EventBridge.EventBridgeException`, `SNS.SNSException`. `SQS.AWS.SimpleQueueService.NonExistentQueue` is permanent: don't retry it.
 
 ## Catch hygiene
 
