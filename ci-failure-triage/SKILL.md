@@ -62,7 +62,7 @@ Fixes that are never acceptable, even though they turn CI green:
 
 For upstream breakage, the pattern is: identify the last-known-good and the current-stable versions, pin the exact stable version, and note the changelog entry that explains the break.
 
-If you've made one fix attempt and the run failed again: stop. Write down what you tried, what the log said before and after, and what that rules out. Then form the next hypothesis. Repeating a variation of the same fix without new evidence is the failure mode that wastes the most time.
+If you've made two fix attempts and the run still fails: stop. Write down what you tried, what the log said before and after, and what that rules out. Then form the next hypothesis. Repeating a variation of the same fix without new evidence is the failure mode that wastes the most time.
 
 After touching any workflow file, run `zizmor` on it if it's available in the repo's tooling — workflow edits are a common way to introduce security regressions. For hardening beyond the immediate fix (pinning to SHAs, `permissions:`, dangerous triggers), that's the `github-actions-security` skill's territory.
 
