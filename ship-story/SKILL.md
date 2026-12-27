@@ -237,7 +237,9 @@ gh pr checks --json name,state,bucket
 
 ### 7. Merge
 
-Confirm with the user before merging. Then:
+Confirm with the user before merging. Note the work item's current status first: if
+the merge's automation closes it and verification then fails, step 9 restores it.
+Then:
 
 ```bash
 gh pr merge --merge --delete-branch
@@ -302,12 +304,27 @@ reported is more useful than one reported as complete that fails when shown to s
 Include anything your verification wrote — test records created, messages received — so
 the user can clean up if they need to.
 
-Then close the work item per the adapter, with a comment recording what was verified.
-Once every criterion has passed, this is the expected end of the task, not a step to ask
-about — make the transition. If a criterion failed, leave the item open and say so.
-**Check first whether the merge already closed or transitioned it** — several trackers
-do this automatically, and re-closing or re-transitioning an already-closed item is
-noise, not a safety net. Verify the end state rather than assuming either way.
+Then reconcile the work item per the adapter, with one comment recording what was
+verified. Once every criterion has passed, this is the expected end of the task, not a
+step to ask about — make the transition. If a criterion failed, the item must end up
+**open**, and the report must say so.
+
+**Read the item's current state first.** GitHub and Linear can close or transition it
+automatically on merge (a linked branch, a closing keyword, workspace automation), which
+happens before deployment and verification. That state says the PR merged, not that the
+story passed. So:
+
+- **Passed, still open** → close or transition it per the adapter.
+- **Passed, already closed** → post the comment only. Re-closing is noise.
+- **Failed, still open** → leave it open and post the comment.
+- **Failed, but the merge closed or transitioned it** → reopen it, or move it back to the
+  status it had before the merge, with a comment naming the criterion that failed. This
+  is the item this task is shipping, so no confirmation is needed. If you cannot (no
+  permission, a workflow that forbids the move), say plainly in the report that the
+  tracker shows it closed although verification failed.
+
+Read the item back afterwards to confirm the end state rather than assuming it, and post
+the verification comment once (a `--comment` on the close or reopen counts).
 
 ## Hitting the permissions boundary
 

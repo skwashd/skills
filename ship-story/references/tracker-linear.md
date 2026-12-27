@@ -48,8 +48,9 @@ Prints the issue title and a **Linear-issue trailer** (a magic-word line such as
 ENG-45`) formatted for direct use as commit content. Use the title as your first line,
 or your own summary if it needs more precision, and carry the trailer into the commit
 body — that trailer is part of what lets Linear's GitHub integration link the commit to
-the issue. `-r/--references` swaps `Fixes` for `References`, if closing on merge isn't
-intended.
+the issue. **Use `linear issue describe <issueId> -r`**, which emits `References
+<issueId>` instead of `Fixes <issueId>`: a closing trailer transitions the issue on
+merge, before the deploy and verification have happened.
 
 ## Pull request
 
@@ -58,8 +59,9 @@ gh pr create --title "<summary>" --body-file pr-body.md
 ```
 
 Per `ship-story` step 5, `pr-body.md` needs the reference, the change description and
-the verification checklist — include the same `Fixes <issueId>` trailer from `linear
-issue describe` near the top, so the PR itself carries the link. (`linear issue
+the verification checklist — include the same `References <issueId>` trailer from
+`linear issue describe -r` near the top, so the PR itself carries the link without
+closing it. (`linear issue
 pull-request` also exists and prefixes the issue ID onto the title automatically, but it
 doesn't produce the verification checklist step 5 requires, so `gh pr create` with an
 explicit body stays the more complete route.)
@@ -72,16 +74,23 @@ linear issue comment add <issueId>
 
 ## Close
 
-Linear's GitHub integration can auto-transition the issue on merge — via the linked
-branch from `issue start`, or via the magic-word trailer in the PR body. **Don't assume
-which one fired; check.**
+After verification, never before. Linear's GitHub integration can still auto-transition
+the issue on merge — via the linked branch from `issue start`, or a workspace's
+merge automation — even with a `References` trailer. **Don't assume what fired; check.**
 
 ```bash
 linear issue view <issueId>
 ```
 
-If it's still open, transition it explicitly — it is the issue this task is shipping,
-so no confirmation is needed:
+- **All passed, still open** → transition it explicitly (below). It is the issue this
+  task is shipping, so no confirmation is needed.
+- **All passed, already done** → comment only.
+- **A criterion failed, still open** → comment and leave it.
+- **A criterion failed, but the merge moved it to done** → move it back to the state it
+  had before the merge (`--state "<that state>"`) and comment which criterion failed. If
+  the update is refused, report that Linear shows it done although verification failed.
+
+Read it back afterwards to confirm. To transition:
 
 ```bash
 linear issue update <issueId> --state "<state name>"
