@@ -13,10 +13,14 @@ Runs four layers, in order:
       L4 does not run when L1, L2 or L3 reported errors.
 
 Exit codes:
-  0  clean (L1+L2 passed; L3/L4 either passed or were skipped with a banner)
-  1  errors (at least one ERROR-severity issue in L1/L2/L3)
-  2  warnings only (L1+L2 clean, warnings present)
-  3  clean locally but dynamic layers were skipped because of missing creds
+  0  clean: L1, L2 and L3 passed (and L4, when requested)
+  1  errors: an ERROR in any layer, AWS returned FAIL, or AWS returned an
+     unexpected result
+  2  warnings only: every layer ran, no errors, warnings present
+  3  no errors found, but L3 did not run (no credentials, --no-aws, or the
+     AWS call was unavailable: timeout, denied, malformed response).
+     Validation is incomplete; warnings may also be present. Callers that
+     require AWS validation must treat 3 as a failure.
 
 Usage:
   python scripts/validate.py workflow.asl.json
@@ -86,6 +90,7 @@ class ValidateReport:
     jsonata_errors: list[tuple[str, str]] = field(default_factory=list)
     aws_validate_diagnostics: list[dict] = field(default_factory=list)
     aws_validate_unavailable_reason: str = ""
+    aws_validate_result: str = ""   # OK | FAIL | UNAVAILABLE | SKIPPED | <unexpected>
     test_state_results: list[dict] = field(default_factory=list)
     test_state_skipped_reason: str = ""
     live_call_targets: list[dict] = field(default_factory=list)
@@ -93,6 +98,7 @@ class ValidateReport:
     creds_ok: bool = False
     dynamic_skipped: bool = False
     iam_policy: dict = field(default_factory=dict)
+    layers: dict = field(default_factory=dict)
 
 
 def _load_schema() -> dict:
@@ -268,13 +274,39 @@ def _print_human(report: ValidateReport, show_iam: bool) -> None:
         print(_c("33", f"  ⚠ AWS creds unavailable ({report.creds_reason}); "
                         "L3/L4 were skipped"))
 
+    _print_banner("Layer status")
+    print("  " + "  ".join(f"{k}={v}" for k, v in report.layers.items()))
+
     if show_iam and report.iam_policy:
         _print_banner("Proposed IAM execution-role policy (review before deploying)")
         print(json.dumps(report.iam_policy, indent=2))
 
 
+def _layer_status(report: ValidateReport, test_states: bool) -> dict:
+    l3_err = any((d.get("severity", "ERROR")).upper().startswith("ERROR")
+                 for d in report.aws_validate_diagnostics)
+    if report.aws_validate_result in ("SKIPPED", "UNAVAILABLE"):
+        l3 = report.aws_validate_result.lower()
+    else:
+        l3 = "fail" if l3_err else "pass"
+    if not test_states:
+        l4 = "not-requested"
+    elif report.test_state_skipped_reason or report.dynamic_skipped:
+        l4 = "skipped"
+    else:
+        l4 = "fail" if any(not r["ok"] for r in report.test_state_results) else "pass"
+    return {
+        "L1": "fail" if report.schema_errors else "pass",
+        "L2": "fail" if (report.jsonata_errors or any(
+            i.severity == "error" for i in report.issues)) else "pass",
+        "L3": l3,
+        "L4": l4,
+    }
+
+
 def _print_json(report: ValidateReport) -> None:
     print(json.dumps({
+        "layers": report.layers,
         "schema_errors": report.schema_errors,
         "jsonata_errors": [{"path": p, "message": m} for p, m in report.jsonata_errors],
         "issues": [
@@ -282,6 +314,7 @@ def _print_json(report: ValidateReport) -> None:
             for i in report.issues
         ],
         "aws_validate": {
+            "result": report.aws_validate_result,
             "diagnostics": report.aws_validate_diagnostics,
             "skipped_reason": report.aws_validate_unavailable_reason,
         },
@@ -370,10 +403,24 @@ def main(argv: list[str]) -> int:
         report.creds_ok, report.creds_reason = ok, reason
         if ok:
             res = _aws_validate_from_path(args.path, args.target_type)
+            report.aws_validate_result = res.result
             if res.result == "UNAVAILABLE":
                 report.aws_validate_unavailable_reason = res.error
+                report.dynamic_skipped = True
+            elif res.result in ("OK", "FAIL"):
+                report.aws_validate_diagnostics = list(res.diagnostics)
+                has_err = any((d.get("severity", "ERROR")).upper().startswith("ERROR")
+                              for d in report.aws_validate_diagnostics)
+                if res.result == "FAIL" and not has_err:
+                    report.aws_validate_diagnostics.append({
+                        "severity": "ERROR", "code": "AWS_RESULT_FAIL", "location": "",
+                        "message": "AWS returned result FAIL without an ERROR diagnostic",
+                    })
             else:
-                report.aws_validate_diagnostics = res.diagnostics
+                report.aws_validate_diagnostics = [{
+                    "severity": "ERROR", "code": "AWS_RESULT_UNEXPECTED", "location": "",
+                    "message": f"unexpected validate-state-machine-definition result: {res.result!r}",
+                }]
             if args.test_states:
                 if _has_blocking_errors(report):
                     report.test_state_skipped_reason = (
@@ -393,10 +440,14 @@ def main(argv: list[str]) -> int:
                         mocks=mocks)
         else:
             report.aws_validate_unavailable_reason = f"no credentials: {reason}"
+            report.aws_validate_result = "SKIPPED"
             report.dynamic_skipped = True
     else:
         report.aws_validate_unavailable_reason = "--no-aws specified"
+        report.aws_validate_result = "SKIPPED"
         report.dynamic_skipped = True
+
+    report.layers = _layer_status(report, args.test_states)
 
     # Emit
     if args.json:
@@ -418,10 +469,12 @@ def main(argv: list[str]) -> int:
         (d.get("severity", "")).upper() == "WARNING"
         for d in report.aws_validate_diagnostics
     )
-    if has_warnings:
-        return 2
+    # Incomplete validation outranks warnings: a warnings-only result must
+    # mean every layer ran.
     if report.dynamic_skipped:
         return 3
+    if has_warnings:
+        return 2
     return 0
 
 

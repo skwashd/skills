@@ -92,7 +92,7 @@ The validator runs four layers:
 | L3 | `aws stepfunctions validate-state-machine-definition` | needs creds | if creds present |
 | L4 | `aws stepfunctions test-state` per state, every Task/Map/Parallel mocked | needs creds | opt-in with `--test-states`; skipped if L1–L3 report errors |
 
-The validator probes for AWS credentials and skips L3/L4 with a clear banner if none are found. Exit codes: `0` = clean, `1` = errors, `2` = warnings-only, `3` = clean locally but dynamic layers skipped.
+The validator probes for AWS credentials and skips L3/L4 with a clear banner if none are found. Exit codes: `0` = clean, `1` = errors (including AWS returning `FAIL` or an unexpected result), `2` = warnings only with every layer run, `3` = no errors found but L3 did not run (no credentials, `--no-aws`, or the AWS call was unavailable). Treat `3` as incomplete validation: say so when handing off, and treat it as a failure whenever the user needs AWS-validated output. The `--json` output includes a `layers` status for L1–L4.
 
 If the validator reports errors, fix them and re-run. Do not present the state machine as complete while L1 or L2 errors remain.
 
