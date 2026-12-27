@@ -15,7 +15,7 @@ compatibility: >
   60 requests/hour unauthenticated. Network access to api.github.com required.
 metadata:
   author: skwashd
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # GitHub Actions Security
@@ -168,7 +168,7 @@ curl -sf https://api.github.com/repos/actions/checkout/commits/v7.0.1 | jq -r '.
 
 Note: unauthenticated GitHub API requests are rate-limited to 60/hour. Prefer `gh` when possible.
 
-**No network access at all?** `git ls-remote` needs no API token and no authentication, and it is
+**API unreachable or rate-limited?** `git ls-remote` needs no API token and no authentication, and it is
 the authoritative source for what a tag actually points at:
 
 ```bash
@@ -213,7 +213,7 @@ comment next to the `uses:` line so future reviewers understand why the action h
 tag:
 
 ```bash
-gh api repos/owner/action/commits/main --jq '.[0].sha'
+gh api repos/owner/action/commits/main --jq '.sha'
 ```
 
 ```yaml
@@ -226,9 +226,12 @@ gh api repos/owner/action/commits/main --jq '.[0].sha'
 
 ## 3. Pin the Runner to a Specific Ubuntu Version
 
-**Always use `runs-on: ubuntu-24.04`, never `ubuntu-latest`.** The `latest` label is a moving
+**Always use `runs-on: ubuntu-26.04`, never `ubuntu-latest`.** The `latest` label is a moving
 pointer — when GitHub advances it to a new OS version, your workflow silently runs on a different
 environment, which can break builds or introduce unexpected behaviour.
+
+`ubuntu-26.04` is the current LTS image. GitHub ships a new one every two years; move the pin
+when the next LTS runner image is generally available, as a deliberate change.
 
 ```yaml
 # ❌ Unpredictable — silently changes when GitHub updates the alias
@@ -239,7 +242,7 @@ jobs:
 # ✅ Consistent — locked to a known environment
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 ```
 
 This applies to every job, including test, lint, and release jobs.
@@ -321,11 +324,11 @@ compromised, those secrets are exposed to every job.
 ```yaml
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # No environment — no access to release secrets
 
   publish:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment: release          # secrets scoped here only
     steps:
       - uses: pypa/gh-action-pypi-publish@...
@@ -505,7 +508,7 @@ When reviewing a workflow file, verify each of the following:
 - [ ] No `allow-unsafe-pr-checkout: true` anywhere
 - [ ] No fork PR code is fetched by raw `git`, `gh pr checkout`, or a third-party action
 - [ ] No `secrets: inherit` on reusable workflow calls — secrets are forwarded explicitly
-- [ ] All jobs use `runs-on: ubuntu-24.04` (never `ubuntu-latest`)
+- [ ] All jobs use `runs-on: ubuntu-26.04` (never `ubuntu-latest`)
 - [ ] `permissions: {}` at the top of every workflow file
 - [ ] Per-job permissions grant only what is strictly necessary
 - [ ] Authentication steps appear immediately before the step that uses the credentials

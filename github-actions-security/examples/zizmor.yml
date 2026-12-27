@@ -2,7 +2,7 @@
 #
 # Reference workflow from the github-actions-security skill. Implements every
 # rule in SKILL.md: pull_request trigger (not pull_request_target),
-# permissions: {} at the top with minimal per-job grants, ubuntu-24.04 (not
+# permissions: {} at the top with minimal per-job grants, ubuntu-26.04 (not
 # ubuntu-latest), all actions pinned to full commit SHAs, no PR comments, and
 # a .github/** path trigger so changes to dependabot.yml and zizmor.yml are
 # gated too (SKILL.md §7).
@@ -34,7 +34,7 @@ permissions: {}
 
 jobs:
   zizmor:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
