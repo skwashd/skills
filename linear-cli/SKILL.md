@@ -162,10 +162,12 @@ A label, team key or project name that doesn't exist fails the create or update 
 - Deleting an issue (`issue delete`), especially `--bulk`/`--bulk-file`/`--bulk-stdin`,
   which can remove many issues from one command
 - Deleting a team or a project
-- Transitioning many issues at once via a query rather than a single `--issueId`
+- Changing the state of several issues in one request. `issue update` takes one issue at a
+  time, so this means a run of separate calls: list the issues first and confirm before
+  moving any
 - Assigning work to someone other than the user
 
-`issue delete` takes `-y/--confirm` to skip its own prompt. Don't pass it on anything
+`issue delete` takes `-y/--yes` to skip its own prompt. Don't pass it on anything
 the user hasn't explicitly approved.
 
 Creating issues is normal and does not need per-item confirmation once the user has
