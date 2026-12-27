@@ -189,6 +189,18 @@ Bundles a starter `.tflint.hcl` and a `validate.sh` runner.
 
 Trigger phrases: "review my Terraform", "here's my Terraform, thoughts?", "clean up my infra code", or simply sharing a `.tf` file.
 
+### ui-deslop
+
+Inspired by [`deslop-ui`](https://github.com/gwevans/skills) by [@gwevans](https://github.com/gwevans), and builds on its rules. Used under the MIT licence.
+
+Removes the AI-generated look from user interfaces: filler text, slogan headings, gradients, badges on every row, stat tiles nobody acts on. It cleans up a screen, builds a new one, reviews one without editing it, or keeps a small change small.
+
+Before it cuts anything, the skill lists what has to survive: controls, status, warnings, accessibility, and the IDs that other code relies on. A project's own design rules override the skill's.
+
+The bundled `scripts/check_ui.py` renders a page at desktop and phone sizes, saves screenshots, and lists low contrast, missing focus outlines, sideways scrolling and common decoration. It runs under `uv run --script` and needs a Chromium or Chrome browser. If you have neither, run `uvx playwright install chromium`.
+
+Trigger phrases: "deslop this page", "this screen is too busy", "review our signup page for AI slop", "build an admin table for refunds". For prose, use [`simple-english`](#simple-english) or [`doc-hygiene`](#doc-hygiene).
+
 ## External skills
 
 Not every useful skill is worth a rewrite. When someone else has done the work, this repo uses their skill instead of a fork.

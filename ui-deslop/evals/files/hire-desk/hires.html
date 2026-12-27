@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tolley Tool Hire</title>
+<style>
+body{font-family:Inter,system-ui,sans-serif;margin:0;background:linear-gradient(135deg,#eef2ff,#faf5ff);color:#1e1b4b}
+.wrap{max-width:1100px;margin:0 auto;padding:40px 24px}
+.eyebrow{text-transform:uppercase;letter-spacing:.15em;font-size:12px;color:#8b5cf6;font-weight:700}
+h1{font-size:44px;margin:8px 0;background:linear-gradient(90deg,#6366f1,#ec4899);-webkit-background-clip:text;color:transparent}
+.sub{color:#9ca3af;margin-bottom:32px}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:32px}
+.tile{background:#fff;border:1px solid #e0e7ff;border-radius:16px;padding:20px;box-shadow:0 0 30px rgba(139,92,246,.25)}
+.tile b{font-size:32px;display:block}
+.card{background:#fff;border:1px solid #e0e7ff;border-radius:16px;padding:24px}
+.pills button{border:1px solid #c7d2fe;border-radius:99px;background:#fff;padding:6px 14px;margin-right:6px;cursor:pointer;outline:none}
+.pills button.on{background:#6366f1;color:#fff;font-weight:700}
+.row{border:1px solid #e0e7ff;border-left:5px solid #8b5cf6;border-radius:12px;padding:16px;margin-top:12px;display:flex;justify-content:space-between;align-items:center}
+.meta{color:#b6b9c6;font-size:13px}
+.badge{border-radius:99px;padding:4px 10px;font-size:12px;background:#dcfce7;color:#16a34a}
+.badge.due{background:#fef9c3;color:#ca8a04}.badge.late{background:#fee2e2;color:#dc2626}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#22c55e;animation:p 1.5s infinite}
+@keyframes p{50%{opacity:.2;transform:scale(1.6)}}
+.cta{background:linear-gradient(90deg,#6366f1,#ec4899);color:#fff;border:0;border-radius:12px;padding:12px 20px;font-size:16px;cursor:pointer;outline:none}
+</style></head><body><div class="wrap">
+<div class="eyebrow">✨ Command center</div>
+<h1>Hire, elevated</h1>
+<div class="sub">Good to see you, Ruth! Here's the pulse of your hire desk today. You've got this 💪</div>
+<div class="tiles">
+<div class="tile">🔧 Out on hire<b>6</b><span class="meta">+18% vs last week</span></div>
+<div class="tile">📈 Fleet in use<b>64%</b><span class="meta">Climbing nicely</span></div>
+<div class="tile">💬 Happiness<b>9.7</b><span class="meta">Customers are thrilled</span></div></div>
+<div class="card">
+<div class="eyebrow">01 — Hires</div>
+<h2>Tools on an adventure <span class="dot"></span></h2>
+<p class="sub">This list shows every hire you have. You can use the filters to change which hires are shown.</p>
+<div class="pills" id="filters">
+<button data-filter="all" class="on">All</button><button data-filter="returned">Checked in</button><button data-filter="due">Due today</button><button data-filter="late">Late</button></div>
+<div id="list"></div>
+<p style="margin-top:24px"><button class="cta" id="new-hire" data-testid="new-hire">🚀 Make it happen!</button></p>
+<p class="meta">Use this button to open the form for creating a hire.</p>
+<p class="meta">Writing off a tool charges the customer its full replacement cost and can't be undone.</p>
+</div></div>
+<script>
+const B=[{id:'h1',n:'Imran Qureshi',c:'Plate compactor',d:'Due back 11 Jan',s:'returned',a:'web'},{id:'h2',n:'Fenwick Landscaping',c:'Trencher',d:'Due back 12 Jan',s:'returned',a:'phone'},{id:'h3',n:'Sofia Marchetti',c:'Tile saw',d:'Due back 14 Jan',s:'due',a:'web'},{id:'h4',n:'Birch and Lowe',c:'Scissor lift',d:'Due back 12 Jan',s:'returned',a:'web'},{id:'h5',n:'Callum Reid',c:'Jackhammer',d:'Due back 9 Jan',s:'late',a:'counter'},{id:'h6',n:'Anjali Desai',c:'Floor sander',d:'Due back 13 Jan',s:'returned',a:'phone'}];
+const L={returned:'Checked in',due:'Due today',late:'Late'};
+function draw(f){list.innerHTML=B.filter(b=>f=='all'||b.s==f).map(b=>`<div class="row" data-hire="${b.id}"><div><strong>${b.n}</strong><div class="meta">${b.c} · ${b.d} · Created via ${b.a}</div></div><div><span class="badge ${b.s}">${L[b.s]}</span> <a href="/hires/${b.id}">View</a> <button data-write-off="${b.id}" onclick="writeOff('${b.id}')">✕</button></div></div>`).join('')}
+function writeOff(id){if(confirm('Write off this tool?')){B.splice(B.findIndex(b=>b.id==id),1);draw(document.querySelector('.on').dataset.filter)}}
+document.querySelectorAll('#filters button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#filters button').forEach(x=>x.classList.remove('on'));b.classList.add('on');draw(b.dataset.filter)});
+document.getElementById('new-hire').onclick=()=>location.href='/hires/new';
+draw('all');
+</script></body></html>

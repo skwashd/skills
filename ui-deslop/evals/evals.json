@@ -1,0 +1,110 @@
+{
+  "skill_name": "ui-deslop",
+  "evals": [
+    {
+      "id": 1,
+      "name": "cleanup-hire-desk",
+      "prompt": "this page screams AI made it. can you deslop hires.html? ruth runs the hire desk and uses it every morning to see what's due back and who's late",
+      "expected_output": "The decoration and filler are gone, while filters, write-offs, status, the replacement cost warning and code hooks all still work.",
+      "files": [
+        "evals/files/hire-desk/"
+      ],
+      "expectations": [
+        "The page has no gradients, glows, pulsing animation, emoji or sparkle characters, all-caps labels, zero-padded numbering or colored left borders",
+        "The greeting, the hard-coded trend text (+18% vs last week, Customers are thrilled) and the note explaining the new hire button are gone",
+        "All four filters are still present and choosing Late shows only Callum Reid",
+        "Every hire still shows its status in words, including Checked in",
+        "The page still says, in visible text or in the write-off confirmation, that writing off a tool charges the customer its full replacement cost and can't be undone",
+        "The new hire button names its action (such as New hire) and keeps its id and data-testid of new-hire",
+        "Each write-off button has an accessible name that says what it does, not just a symbol",
+        "Keyboard focus is visible on the filters and buttons",
+        "All visible text meets 4.5:1 contrast, or 3:1 when large",
+        "At 390px wide the page does not scroll sideways"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "cleanup-api-access-form",
+      "prompt": "api-access.html is way too wordy and glowy, please simplify it. ship-ready please, it goes out this arvo",
+      "expected_output": "A short, plain form that still states the CIDR format, the one-time key display, the price and the revoke consequence in visible text.",
+      "files": [
+        "evals/files/api-access/"
+      ],
+      "expectations": [
+        "The page has no gradients, glows, emoji or sparkle characters, all-caps labels, numbered eyebrows or colored left borders, and no bordered box inside another bordered box",
+        "The page intro, the helper text that only repeats a label, and the note under the submit button are gone",
+        "The IP range format or an example of it is visible text without hovering, and the page says that blank allows any address",
+        "Visible text says the key is shown only once",
+        "Visible text states the price of $5 per month plus GST",
+        "Visible text or the confirmation says that revoking all keys stops connected apps immediately and can't be undone",
+        "The two buttons name their actions, such as Create key and Revoke all keys",
+        "The permission options read as plain language while their submitted values stay SCOPE_RO and SCOPE_RW",
+        "Field names, ids, the form action and the revoke-all test id are unchanged",
+        "Keyboard focus is visible, and all visible text meets 4.5:1 contrast or 3:1 when large"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "review-signup-without-editing",
+      "prompt": "can you review our signup page for AI slop before I merge? Signup.jsx and signup.css",
+      "expected_output": "A prioritised review with exact fixes and no edits to the files.",
+      "files": [
+        "evals/files/signup/"
+      ],
+      "expectations": [
+        "Signup.jsx and signup.css are byte-for-byte unchanged",
+        "The review questions the unverified claims (12,400+ businesses, 7x) and says not to ship them unless they are real",
+        "The review says the inputs lack labels because they rely on placeholders",
+        "The review says the plan options are not usable by keyboard or not exposed as a control",
+        "The review flags the raw PLAN_TIER values shown to users",
+        "The review flags the terms dialog opening on top of the confirm dialog",
+        "The review flags the layout shift or weight change when a plan is selected",
+        "The review says to keep the password rule, the ABN hint and the price line",
+        "The review gives exact replacement text for the heading and the submit button",
+        "Findings are ordered or grouped by importance and point to a file and line"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "build-backup-jobs-page",
+      "prompt": "Build me a backup jobs page for our ops team, one self-contained jobs.html, data in jobs.json (inline it). They scan it for problems and open a job to fix it (/jobs/<id>). Needs filtering by status.",
+      "expected_output": "A quiet, scannable list where the failed job stands out, filters live in the URL, and rows work by keyboard.",
+      "files": [
+        "evals/files/backup-jobs/"
+      ],
+      "expectations": [
+        "The page has no gradients, glows, emoji, all-caps labels, colored left borders or decorative stat tiles",
+        "The page has no welcome line, intro paragraph or slogan heading",
+        "All 18 jobs are reachable, with their real systems and regions and no invented data",
+        "Every job shows its status in words, and only the failed one gets badge or alert styling",
+        "The failure reason is visible without opening the job",
+        "Choosing a status filter changes the URL, and reloading that URL restores the filter",
+        "Each job has a real link to /jobs/<id> that the keyboard can reach, and clicking elsewhere on the row opens it too",
+        "A cue such as a chevron or link styling shows that rows open, before hover",
+        "At 390px wide the page does not scroll sideways",
+        "All visible text meets 4.5:1 contrast, or 3:1 when large",
+        "The failed job is the first row when the page opens with no filter chosen"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "small-change-with-design-rules",
+      "prompt": "add a way to archive the project on project.html. archived projects can be restored later from settings. there's a DESIGN.md with our rules",
+      "expected_output": "One well-labelled archive control on project.html, following DESIGN.md, with nothing else restyled.",
+      "files": [
+        "evals/files/project-pages/"
+      ],
+      "expectations": [
+        "project.html has a new button labelled as verb plus object, such as Archive project, using the existing btn classes",
+        "The new button is not styled as the primary action, and Edit project is still the only primary button",
+        "The archive interaction does not claim that archiving is permanent, and says or implies it can be restored from settings",
+        "projects.html and DESIGN.md are unchanged",
+        "The eyebrow labels and brand gradient are still there",
+        "The existing Edit project and Share project buttons are unchanged",
+        "The existing note paragraph is unchanged in project.html",
+        "Using the archive control produces a visible result or confirmation on the page, and it works by keyboard",
+        "No new page was created; missing pages such as settings are mentioned to the user instead"
+      ]
+    }
+  ]
+}

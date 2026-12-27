@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>API access</title>
+<style>
+body{font-family:Inter,system-ui,sans-serif;margin:0;background:#0b1020;color:#e5e7eb}
+main{max-width:720px;margin:0 auto;padding:40px 24px}
+.eyebrow{text-transform:uppercase;letter-spacing:.2em;font-size:11px;color:#22d3ee}
+.panel{border:1px solid #1f2a44;border-left:4px solid #22d3ee;border-radius:14px;padding:24px;margin:20px 0;background:#111831;box-shadow:0 0 40px rgba(34,211,238,.15)}
+.inner{border:1px solid #1f2a44;border-radius:10px;padding:16px}
+label{display:block;font-weight:600;margin-top:16px}
+.help{color:#4b5677;font-size:13px;margin:4px 0}
+input,select{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #2b3a63;background:#0b1020;color:#fff}
+*:focus{outline:none}
+button{padding:10px 18px;border-radius:8px;border:0;margin-top:18px;cursor:pointer}
+.primary{background:linear-gradient(90deg,#22d3ee,#818cf8);color:#0b1020;font-weight:700}
+</style></head><body><main>
+<div class="eyebrow">Developer · Security · Keys</div>
+<h1>Unlock the power of your data ⚡</h1>
+<p>API keys let your applications talk to our platform. On this page you can create a new key, choose what it can do and manage your existing credentials. It's fast, not fiddly.</p>
+<form class="panel" id="key-form" action="/keys" method="post"><div class="inner">
+<div class="eyebrow">01 Create</div><h2>Bring your integration to life</h2>
+<label for="key-name">Key name</label><p class="help">Enter a name for your key. This is the name of the key.</p>
+<input id="key-name" name="key_name" required>
+<label for="scope">Permissions</label><p class="help">Choose the permissions you want this key to have.</p>
+<select id="scope" name="scope"><option value="SCOPE_RO">SCOPE_RO</option><option value="SCOPE_RW">SCOPE_RW</option></select>
+<label for="cidr">Allowed IP range</label><p class="help">Restrict where this key can be used from by entering an IP range. Must be in CIDR format, for example 203.0.113.0/24. Leave it blank to allow any address.</p>
+<input id="cidr" name="cidr" pattern="[0-9.]+/[0-9]{1,2}">
+<label for="pw">Current password</label><p class="help">We need to make sure it's really you, so please enter your password.</p>
+<input id="pw" name="password" type="password" required>
+<p class="help">For your security, the key is shown once after you create it. You will not be able to view it again, so copy it somewhere safe.</p>
+<p class="help">Each active key costs $5 per month plus GST, billed to the card on file.</p>
+<button class="primary" type="submit">Submit ✨</button>
+<p class="help">Press the button above to submit the form.</p>
+</div></form>
+<div class="panel"><div class="inner"><div class="eyebrow">02 Danger zone</div><h2>Clean slate</h2>
+<p class="help">Sometimes you just need a fresh start. Revoking all of your keys stops every connected app immediately and can't be undone.</p>
+<button id="revoke-all" data-testid="revoke-all">Do it</button></div></div>
+</main><script>document.getElementById('revoke-all').onclick=()=>{if(confirm('Are you sure?'))fetch('/keys',{method:'DELETE'})}</script></body></html>
