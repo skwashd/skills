@@ -27,8 +27,8 @@ Flags:
   --skill PATH           Path to SKILL.md (required)
   --evals PATH           Path to evals.json (required)
   --output-dir DIR       Where to save results (default: eval-runs)
-  --model NAME           Model used to run evals (default: claude-sonnet-4-6)
-  --grader-model NAME    Model used to grade (default: claude-sonnet-4-6)
+  --model NAME           Model used to run evals (default: claude-sonnet-5-5)
+  --grader-model NAME    Model used to grade (default: claude-sonnet-5-5)
   --eval-ids 1,3         Only run these eval IDs (default: all)
   --threshold 0.80       Minimum pass rate before exit 1 (default: 0.80)
   --workers N            Parallel eval runs (default: 4)
@@ -84,7 +84,8 @@ def run_eval(client, eval_def: dict, skill_dir: Path, skill_content: str, model:
 
     response = client.messages.create(
         model=model,
-        max_tokens=8192,
+        # Sonnet 5.5 thinks by default, and thinking counts toward max_tokens.
+        max_tokens=16000,
         system=skill_content,
         messages=[{"role": "user", "content": user_message}],
     )
@@ -95,6 +96,8 @@ def run_eval(client, eval_def: dict, skill_dir: Path, skill_content: str, model:
         "id": eval_def["id"],
         "name": eval_def["name"],
         "response": text,
+        # "max_tokens" or "refusal" here means the response was cut short or declined.
+        "stop_reason": response.stop_reason,
         "input_tokens": response.usage.input_tokens,
         "output_tokens": response.usage.output_tokens,
     }
@@ -152,7 +155,8 @@ def grade_response(client, eval_def: dict, response_text: str, model: str) -> di
 
     completion = client.messages.create(
         model=model,
-        max_tokens=4096,
+        # Thinking counts toward max_tokens on Sonnet 5.5.
+        max_tokens=16000,
         messages=[{"role": "user", "content": prompt}],
         output_config={"format": {"type": "json_schema", "schema": GRADES_SCHEMA}},
     )
@@ -214,8 +218,8 @@ def main() -> int:
     parser.add_argument("--skill", type=Path, required=True, help="Path to SKILL.md")
     parser.add_argument("--evals", type=Path, required=True, help="Path to evals.json")
     parser.add_argument("--output-dir", type=Path, default=Path("eval-runs"))
-    parser.add_argument("--model", default="claude-sonnet-4-6", help="Model for running evals")
-    parser.add_argument("--grader-model", default="claude-sonnet-4-6", help="Model for grading")
+    parser.add_argument("--model", default="claude-sonnet-5-5", help="Model for running evals")
+    parser.add_argument("--grader-model", default="claude-sonnet-5-5", help="Model for grading")
     parser.add_argument("--eval-ids", help="Comma-separated eval IDs to run (default: all)")
     parser.add_argument("--threshold", type=float, default=0.80, help="Min pass rate before exit 1")
     parser.add_argument("--workers", type=int, default=4)
