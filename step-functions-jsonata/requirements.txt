@@ -1,0 +1,4 @@
+# Runtime dependencies for scripts/validate.py. Both are required: without
+# them L1 and L2 cannot run, and the validator exits 4 (setup error).
+jsonschema>=4.0
+jsonata-python>=0.7
