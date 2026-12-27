@@ -56,12 +56,41 @@ def live_targets(states: dict, allow_live: bool, role_arn: str | None) -> list[t
     ]
 
 
-def _default_mock(state: dict) -> dict:
-    """Emit a minimal STRICT mock that returns an empty result object."""
-    return {
-        "result": {},
-        "fieldValidationMode": "NONE",
-    }
+def _default_result(state: dict) -> object:
+    """Smallest result value of the right shape for this state type.
+
+    Parallel returns one entry per branch, in branch order. Map returns an
+    array of iteration results, except a Distributed Map with ResultWriter,
+    whose result is the writer's summary object.
+    """
+    t = state.get("Type")
+    if t == "Parallel":
+        return [{} for _ in state.get("Branches") or []]
+    if t == "Map":
+        return {} if "ResultWriter" in state else []
+    return {}
+
+
+def _default_mock(state: dict, override: dict | None = None) -> dict:
+    """Build the --mock payload.
+
+    The TestState API takes `result` as a *string containing JSON*, so the
+    result is encoded separately from the outer mock object. Validation mode
+    is NONE because these placeholder results do not carry the fields a
+    real service response would; pass a realistic mock via `override` (from
+    `--mocks`) and set fieldValidationMode STRICT there to check the shape.
+
+    `override` may be a full mock (`{"result": ..., "fieldValidationMode":
+    ...}` or `{"errorOutput": {...}}`) or just the result value.
+    """
+    if isinstance(override, dict) and ({"result", "errorOutput"} & override.keys()):
+        mock = dict(override)
+        if "result" in mock and not isinstance(mock["result"], str):
+            mock["result"] = json.dumps(mock["result"])
+        mock.setdefault("fieldValidationMode", "NONE")
+        return mock
+    result = _default_result(state) if override is None else override
+    return {"result": json.dumps(result), "fieldValidationMode": "NONE"}
 
 
 def run_one(
@@ -72,6 +101,7 @@ def run_one(
     sample_input: dict | None,
     timeout_s: float = 30.0,
     allow_live: bool = False,
+    mock_override: dict | None = None,
 ) -> TestStateResult:
     cli = shutil.which("aws")
     if cli is None:
@@ -89,7 +119,7 @@ def run_one(
         args.extend(["--input", json.dumps(sample_input)])
 
     if _use_mock(state_body, allow_live, role_arn):
-        args.extend(["--mock", json.dumps(_default_mock(state_body))])
+        args.extend(["--mock", json.dumps(_default_mock(state_body, mock_override))])
     elif state_body.get("Type") in _MOCKABLE:
         args.extend(["--role-arn", role_arn])
 
@@ -132,11 +162,13 @@ def run_all(
     role_arn: str | None,
     sample_input: dict | None = None,
     allow_live: bool = False,
+    mocks: dict | None = None,
 ) -> list[TestStateResult]:
     results: list[TestStateResult] = []
     for name, body in states.items():
         if not isinstance(body, dict):
             continue
         results.append(run_one(definition_str, name, body, role_arn, sample_input,
-                               allow_live=allow_live))
+                               allow_live=allow_live,
+                               mock_override=(mocks or {}).get(name)))
     return results

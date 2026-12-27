@@ -191,10 +191,11 @@ def _aws_validate_from_path(path: str, target_type: str):
 
 
 def run_layer_4(definition_str: str, doc: dict, role_arn: str | None,
-                allow_live: bool = False) -> list[dict]:
+                allow_live: bool = False, mocks: dict | None = None) -> list[dict]:
     import _aws_test_state
     results = _aws_test_state.run_all(
-        definition_str, doc.get("States") or {}, role_arn, allow_live=allow_live
+        definition_str, doc.get("States") or {}, role_arn, allow_live=allow_live,
+        mocks=mocks,
     )
     return [
         {
@@ -315,6 +316,10 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--allow-live-calls", action="store_true",
                     help="with --test-states, call request-response Tasks for real instead "
                          "of mocking them (needs --role-arn; really invokes the services)")
+    ap.add_argument("--mocks",
+                    help="JSON file mapping top-level state names to a mock for test-state: "
+                         "either a result value or a full mock object "
+                         "({\"result\": ..., \"fieldValidationMode\": \"STRICT\"})")
     ap.add_argument("--role-arn",
                     help="execution-role ARN, used only with --allow-live-calls")
     ap.add_argument("--json", action="store_true", help="emit JSON instead of human output")
@@ -333,6 +338,15 @@ def main(argv: list[str]) -> int:
     except (OSError, json.JSONDecodeError) as e:
         print(f"ERROR: could not read or parse {args.path}: {e}", file=sys.stderr)
         return 1
+
+    mocks = None
+    if args.mocks:
+        try:
+            with open(args.mocks) as f:
+                mocks = json.load(f)
+        except (OSError, json.JSONDecodeError) as e:
+            print(f"ERROR: could not read or parse {args.mocks}: {e}", file=sys.stderr)
+            return 1
 
     report = ValidateReport()
 
@@ -375,7 +389,8 @@ def main(argv: list[str]) -> int:
                         print(f"LIVE test-state call: {t['state_name']} → {t['resource']}",
                               file=sys.stderr)
                     report.test_state_results = run_layer_4(
-                        raw, doc, args.role_arn, allow_live=args.allow_live_calls)
+                        raw, doc, args.role_arn, allow_live=args.allow_live_calls,
+                        mocks=mocks)
         else:
             report.aws_validate_unavailable_reason = f"no credentials: {reason}"
             report.dynamic_skipped = True

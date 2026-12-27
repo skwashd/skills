@@ -222,6 +222,11 @@ python scripts/validate.py workflow.asl.json
 # Every Task, Map and Parallel is mocked, so nothing is invoked.
 python scripts/validate.py workflow.asl.json --test-states
 
+# Same, with realistic per-state mocks so transforms see real field values.
+# mocks.json maps state name → result value, or a full mock object
+# ({"result": ..., "fieldValidationMode": "STRICT"} or {"errorOutput": ...}).
+python scripts/validate.py workflow.asl.json --test-states --mocks mocks.json
+
 # Only when the user explicitly asks for real calls: request-response Tasks
 # really run (writes write, publishes publish). Targets are listed first.
 python scripts/validate.py workflow.asl.json --test-states --allow-live-calls --role-arn <role-arn>
