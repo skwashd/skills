@@ -113,19 +113,15 @@ acli jira workitem search --jql "project = <PROJECT> ORDER BY created DESC" \
   --fields "*all" --limit 5 --json
 ```
 
-**b. Generate the creation template — as confirmation, not discovery.**
+**b. Generate the creation template for the project.**
 
 ```bash
-acli jira workitem create --generate-json
+acli jira workitem create --generate-json --project <PROJECT>
 ```
 
-This prints a **static example** of the JSON structure. There is no evidence it accepts
-`--project` or that it reflects a specific project's custom fields — the sibling
-`create-bulk` command documents the same flag as "prints an example JSON structure". Use
-it to confirm the top-level key names, not to discover fields.
-
-If you do run it with `--project` and the output *is* project-specific, that is new
-information — tell the user, because it would be a better discovery route than (a).
+The template is specific to the project, so generate it once per session for each project
+you create work items in. Use it to confirm the top-level key names a create expects;
+step (a) still gives the exact value shape of each custom field, from a real item.
 
 **c. Jira REST, when acli is not enough.** `GET /rest/api/3/field` returns every field
 with its name and type; `GET /rest/api/3/issue/createmeta` returns what a specific project
@@ -193,8 +189,8 @@ Two things to be careful about:
 - **Top-level key names do not mirror the CLI flags.** Community examples use `projectKey`
   rather than `project`, and the documented `create-bulk` CSV columns are `projectKey` and
   `issueType` rather than `project` and `type`. Atlassian does not publish the JSON schema.
-  **Run `--generate-json` once per project and take the key names from its output** rather
-  than from this table.
+  **Run `--generate-json --project <PROJECT>` once per session for each project and take the
+  key names from its output** rather than from this table.
 - **Value shape depends on field type**, because values pass straight through to the REST
   API:
 
