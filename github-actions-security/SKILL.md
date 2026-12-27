@@ -56,18 +56,7 @@ on:
   pull_request:
 ```
 
-**Job summary example** — write structured output that appears in the Actions UI without any
-write permission to the repository:
-
-```yaml
-- name: Report results
-  run: |
-    echo "## Test Results" >> $GITHUB_STEP_SUMMARY
-    echo "| Suite | Status |" >> $GITHUB_STEP_SUMMARY
-    echo "|-------|--------|" >> $GITHUB_STEP_SUMMARY
-    echo "| Unit  | ✅ Passed (142/142) |" >> $GITHUB_STEP_SUMMARY
-    echo "| Integration | ❌ Failed (3/10) |" >> $GITHUB_STEP_SUMMARY
-```
+Write job summaries to `$GITHUB_STEP_SUMMARY`; that needs no write permission on the repository.
 
 ---
 
