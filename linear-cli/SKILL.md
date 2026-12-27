@@ -11,7 +11,7 @@ compatibility: >
   the equivalent for chat and Cowork sessions where a local CLI isn't available.
 metadata:
   author: skwashd
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Linear via the CLI
@@ -170,6 +170,10 @@ the user hasn't explicitly approved.
 
 Creating issues is normal and does not need per-item confirmation once the user has
 agreed to the plan. Show the planned titles before creating a batch.
+
+Moving a single issue the user has put in scope is normal too — to started when work on
+it begins, to completed once it is done and verified. Make the move and say that you
+did, rather than asking.
 
 ## Conventions
 

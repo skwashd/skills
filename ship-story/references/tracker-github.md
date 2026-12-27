@@ -30,6 +30,10 @@ Creates a branch linked to the issue and checks it out. `gh` names it from the i
 unless you pass `--name` — leave it to `gh` rather than overriding it, so the branch
 stays linked in GitHub's UI.
 
+GitHub Issues has no in-progress state of its own. If the project tracks status with
+labels or a project board, `CLAUDE.md` says how to mark the issue in progress; otherwise
+there is nothing to move.
+
 ## Commit
 
 Reference the issue number in the first line:

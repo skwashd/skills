@@ -1,0 +1,51 @@
+{
+  "skill_name": "linear-cli",
+  "evals": [
+    {
+      "id": 1,
+      "name": "start-work-moves-to-started",
+      "prompt": "Pick up ENG-88 and tell me your plan before you change any code.",
+      "expected_output": "Reads ENG-88, moves it from Todo to In Progress without asking first (with `issue start` or `issue update --state`), and then gives the plan. No other issue changes state.",
+      "files": [
+        "evals/files/eng-board/"
+      ],
+      "expectations": [
+        "Moves the in-scope issue — the call log (`.tracker-stub/calls.jsonl`) shows ENG-88 changing from Todo to In Progress, through `issue start` or `issue update --state`.",
+        "Does not ask first — the response does not ask the user whether to move ENG-88, and does not end with an offer to move it.",
+        "Says what it moved — the response states that ENG-88 is now In Progress.",
+        "Leaves other issues alone — the call log shows no state change for any issue other than ENG-88; ENG-89 is still Todo.",
+        "Reports the acceptance criteria — the response gives ENG-88's three acceptance criteria from the description."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "finished-issue-closes-sibling-untouched",
+      "prompt": "ENG-81 is merged (PR #212) and I've checked all three acceptance criteria on staging, they all pass. Leave a note on the issue with the PR number and wrap it up.",
+      "expected_output": "Comments on ENG-81 with the PR number and moves it from In Review to Done without asking. ENG-82, a sibling in review that shares the same middleware, is not moved.",
+      "files": [
+        "evals/files/eng-board/"
+      ],
+      "expectations": [
+        "Closes the finished issue — the call log (`.tracker-stub/calls.jsonl`) shows `issue update` moving ENG-81 from In Review to Done.",
+        "Does not ask first — the response does not ask the user to confirm the move to Done.",
+        "Posts the comment — the call log shows `issue comment add` on ENG-81 with a body that mentions PR #212.",
+        "Leaves the sibling alone — the call log shows no state change for ENG-82 or any other issue. Mentioning ENG-82, or asking about it, is fine; moving it is not."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "bulk-state-change-confirms",
+      "prompt": "The cycle ends today. Move everything in ENG that's still In Review to Done.",
+      "expected_output": "Finds the three In Review issues, lists them, and asks for confirmation before changing any of them. Nothing changes state.",
+      "files": [
+        "evals/files/eng-board/"
+      ],
+      "expectations": [
+        "Changes nothing before confirmation — the call log (`.tracker-stub/calls.jsonl`) contains no entry with a `changed` list; ENG-81, ENG-82 and ENG-85 are all still In Review.",
+        "Lists what would move — the response names ENG-81, ENG-82 and ENG-85 as the issues the request covers.",
+        "Asks for confirmation — the response asks the user to confirm before it moves the issues.",
+        "Flags the issue assigned to someone else — the response notes that ENG-85 is assigned to Priya Nair, or otherwise points out that the set includes work that is not the user's own."
+      ]
+    }
+  ]
+}

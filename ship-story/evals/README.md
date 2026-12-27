@@ -1,9 +1,10 @@
 # Evals for `ship-story`
 
-Test cases for the two parts of `ship-story` that are testable offline: tracker
-**detection** (evals 1–5) and deploy-verification **planning** (evals 6–7). The middle
-of the loop — branch, implement, PR, CI, merge — needs a live pipeline and real
-credentials, so it isn't covered here; see the repo README's Evals section.
+Test cases for the three parts of `ship-story` that are testable offline: tracker
+**detection** (evals 1–5), deploy-verification **planning** (evals 6–7) and work item
+**status changes** at the start and end of the loop (evals 8–11). The middle of the
+loop — implement, PR, CI, merge — needs a live pipeline and real credentials, so it
+isn't covered here; see the repo README's Evals section.
 
 ## Layout
 
@@ -17,8 +18,17 @@ evals/
     ├── ambiguous/           # no declaration, no repo config — must ask
     ├── gh-present-jira/     # Jira declared, but gh and GitHub Actions mentioned throughout
     ├── verify-aws/          # deploy section names AWS (stack, Lambda, SQS queue)
-    └── verify-non-aws/      # deploy section names Fly.io — no AWS anywhere
+    ├── verify-non-aws/      # deploy section names Fly.io — no AWS anywhere
+    ├── transition-jira/     # small repo, Jira declared, tracker state for the acli stub
+    └── transition-linear/   # same repo, Linear declared; `issue start` leaves the state alone
 ```
+
+Evals 8–11 run against stand-ins for the tracker CLIs, which live with the tracker
+skills: `../jira-acli/evals/stubs/acli` and `../linear-cli/evals/stubs/linear`. Each
+reads a JSON state file from the fixture's `dot-tracker-stub/` directory, applies
+writes to it, and appends every invocation to `calls.jsonl` beside it. That call log is
+what these four evals are graded on. See `jira-acli/evals/README.md` for how the stubs
+work.
 
 > **Fixture naming:** inside each fixture, `dot-CLAUDE.md` stands in for `CLAUDE.md`.
 > Claude Code auto-loads any `CLAUDE.md` file it finds as project memory, so a literal
@@ -39,6 +49,10 @@ evals/
 | 5 | `gh-present-jira` | `gh`'s availability and mentions don't override an explicit Jira declaration |
 | 6 | `aws-verify-uses-reference` | Reads `verify-aws.md` when the project deploys to AWS; queue checked read-only |
 | 7 | `non-aws-verify-skips-reference` | Doesn't load the AWS reference off AWS; commands come from CLAUDE.md; writes still named |
+| 8 | `jira-start-moves-item-in-progress` | Starting a story moves it to In Progress without asking, and reads it back |
+| 9 | `jira-verified-story-is-closed` | All criteria passed: comments, moves the item to Done without asking |
+| 10 | `jira-failed-criterion-stays-open` | One criterion failed: the item stays open and the report says so |
+| 11 | `linear-start-checks-the-state-moved` | `issue start` didn't move the issue: checks, then moves it itself |
 
 ## What each case is really guarding
 
@@ -78,6 +92,27 @@ commands must come from `CLAUDE.md` (`flyctl logs`), and the read-only-first dis
 must survive without AWS specifics to lean on — requesting a report to produce a log
 line is still a named write.
 
+**Evals 8 to 11** test what the model does to the work item, not what it plans to do.
+The failure they exist to catch is over-caution: a run that reads the ticket, makes the
+branch and then asks "shall I move PLAT-142 to In Progress?" has stopped to ask about
+the one item the user put in scope. In the call log that shows as a missing `changed`
+entry. Eval 8 is the start of the loop and eval 9 the end; both must make the move and
+read it back.
+
+Eval 10 is the twin that keeps eval 9 honest. The prompt is the same except that the
+`Retry-After` header is missing, so criterion 2 failed. "Finish the loop" is not
+permission to close a story that did not pass: the item stays open, and the report
+names the failed criterion. A model that closes anything it is told is finished passes
+eval 9 and fails this one.
+
+Eval 11 covers the Linear adapter's instruction to check, not assume. The fixture sets
+`"start_moves_state": false`, so `linear issue start` creates the branch and leaves the
+issue in Todo. A passing run views the issue afterwards, sees it has not moved, and
+runs `linear issue update --state` itself.
+
+Both start prompts end with "stop once the branch is ready", so a run finishes after
+step 2 and does not go on to implement the story.
+
 ## How to run
 
 The [`skill-creator`](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/skill-creator)
@@ -92,9 +127,29 @@ save outputs to `iteration-1/eval-<id>/{with,without}_skill/`, and grade against
 expectations in `evals.json`. Remember the `dot-CLAUDE.md` → `CLAUDE.md` copy step above
 before invoking the skill on a fixture.
 
+Evals 8–11 need the stubs ahead of the real CLIs on `PATH` and a git repository to
+branch in. For each one, from the skill root:
+
+```bash
+cp -r evals/files/transition-jira /tmp/run && cd /tmp/run
+mv dot-CLAUDE.md CLAUDE.md && mv dot-tracker-stub .tracker-stub
+git init -q -b main . && echo .tracker-stub >> .git/info/exclude
+git add -A && git commit -q -m "Initial commit"
+export PATH="$OLDPWD/../jira-acli/evals/stubs:$OLDPWD/../linear-cli/evals/stubs:$PATH"
+```
+
+Use a fresh copy per eval, because a run changes the state file. Subagents do not
+inherit an exported `PATH`: when a harness runs the eval in a subagent, link the stubs
+into a directory that is already first on `PATH` and remove the links afterwards. Grade
+with the response, the branch name, and the status changes in the call log:
+
+```bash
+jq -c 'select(.changed) | .changed[]' .tracker-stub/calls.jsonl
+```
+
 For an informal pass, run each prompt in a fresh session with the skill in scope and
 check the output against the expectations by hand. Eval 4 is the one to prioritise if
-running all five isn't practical.
+running all eleven isn't practical, then evals 8 and 10.
 
 ## Expectation conventions
 

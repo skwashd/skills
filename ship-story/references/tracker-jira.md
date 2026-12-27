@@ -25,6 +25,10 @@ The bare key, exactly as Jira gives it — no case change, no slug, nothing appe
 PROJ-123
 ```
 
+If the item is still in the backlog or to-do, call the Skill tool with `jira-acli` to
+move it to the project's in-progress status. Status names depend on the project's
+workflow, so read the item back to confirm it moved.
+
 ## Commit
 
 First line is `[<KEY>] <summary>`, key in square brackets at the start:
@@ -46,10 +50,10 @@ the item.
 ## Close
 
 **Jira does not transition a work item on merge.** Unlike Linear and GitHub Issues,
-there is no default integration that does this for you — the transition is a deliberate
-step, and it needs confirmation first (`ship-story`'s "Confirm before" list covers this).
-Call the Skill tool with `jira-acli` to transition the item once the user has confirmed,
-then read it back to confirm the transition actually took — a rejected transition (a
+there is no default integration that does this for you, so the transition is a step you
+have to take. Once verification has passed, call the Skill tool with `jira-acli` to
+transition the item — it is the item this task is shipping, so no confirmation is
+needed — then read it back to confirm the transition actually took — a rejected transition (a
 required field empty, a status name that doesn't exist on this board) doesn't always
 fail loudly.
 

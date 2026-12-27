@@ -10,7 +10,7 @@ compatibility: >
   richer `createmeta` route additionally needs a Jira API token.
 metadata:
   author: skwashd
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # Jira via acli
@@ -412,10 +412,18 @@ names available depend on the project's workflow, so if the given name is reject
 the item back (`workitem view --json`) to see its current status and infer the workflow
 from there rather than guessing at names.
 
+**Transition without asking when the move is clearly called for.** That covers an item
+the user asked you to work on that is still in the backlog or to-do (move it to in
+progress), an item whose work is finished and verified (move it to done), and any item
+where the user named both the item and the status. Asking about what the user has
+already made obvious is friction, not safety. Make the transition, read it back, and say
+what you moved.
+
 `transition` accepts `--key` with a comma-separated list, and `--jql`/`--filter` to
-target many items at once — the same wide-blast-radius shape as `edit`. Confirm before
-transitioning anything beyond the single item just being closed, and never pass `-y/--yes`
-on a bulk transition the user has not explicitly approved.
+target many items at once — the same wide-blast-radius shape as `edit`. Confirm before a
+transition driven by JQL or a filter, or one that touches items the user has not put in
+scope, and never pass `-y/--yes` on a bulk transition the user has not explicitly
+approved.
 
 **Read the status back afterwards.** A transition can be rejected by the workflow (for
 example, a required field is empty, or the status doesn't exist on this item's board) and
@@ -430,7 +438,9 @@ acli jira workitem view <KEY> --json --fields status
 These change other people's view of the board and are not obviously reversible:
 
 - Deleting or archiving any work item (`workitem delete`, `workitem archive`)
-- Transitioning status (`workitem transition`), particularly in bulk or via JQL
+- Transitioning items the user has not put in scope, or any transition driven by JQL or
+  a filter. An in-scope item whose next status is clear needs no confirmation — see
+  "Transitioning a work item" above
 - Bulk edits across multiple keys — note `edit` accepts `--key` with a comma-separated
   list, and `--jql`/`--filter` to target many items at once, so an ordinary-looking edit
   can have a very wide blast radius
