@@ -152,7 +152,7 @@ If you cannot inspect the repository — the user pasted a config with no surrou
 2. **Add** entries for any ecosystems the repo uses that aren't yet configured.
 3. **Leave alone** configured ecosystems you found no evidence for — the user may know something the filesystem doesn't. Mention them in the summary rather than deleting them.
 4. **Remove** any entries for ecosystems not in the supported table (these may be typos or deprecated values).
-5. **Remove `reviewers`.** GitHub removed this option in August 2025; it no longer does anything. Point the user at `CODEOWNERS` as the replacement. This is the one property that gets deleted rather than preserved, so call it out explicitly in the summary. (`assignees` is **not** deprecated — keep it.)
+5. **Remove `reviewers`.** GitHub removed this option in August 2025, so it has no effect. Point the user at `CODEOWNERS` as the replacement. This is the one property that gets deleted rather than preserved, so call it out explicitly in the summary. (`assignees` is **not** deprecated — keep it.)
 6. **Fix** any entries that violate core rules:
    - Interval not daily → set to daily.
    - Missing cooldown → add `cooldown: { default-days: 3 }`. If cooldown exists but `default-days` is missing, `0`, or below `3`, set it to `3`. If `default-days` is already `>= 3`, keep it. Preserve any SemVer-specific overrides (`semver-major-days`, `semver-minor-days`, `semver-patch-days`) and `include`/`exclude` lists.
@@ -225,7 +225,7 @@ Concrete entries for every supported ecosystem live alongside this skill in the 
 
 These two settings interact, and the interaction is the thing people get wrong.
 
-**Why three days.** GitHub applies a 3-day cooldown to version updates by default now, even when `cooldown` is absent from the config entirely. Writing a shorter value than that produces a config that *looks* stricter than the platform default while actually being weaker than doing nothing. Three days is the floor because it is what you get anyway; setting it explicitly documents the intent and gives you an obvious place to raise it.
+**Why three days.** GitHub applies a 3-day cooldown to version updates by default, even when `cooldown` is absent from the config entirely. Writing a shorter value than that produces a config that *looks* stricter than the platform default while actually being weaker than doing nothing. Three days is the floor because it is what you get anyway; setting it explicitly documents the intent and gives you an obvious place to raise it.
 
 **Why daily, despite the cooldown.** The cooldown is measured from each release, not from a fixed point in the week, so a daily schedule is not made redundant by it. On a project that ships several times a week there is always a sliding window of releases coming out of cooldown, and a daily schedule picks each one up the day it becomes eligible. A weekly schedule would batch those into one large PR up to six days late for no security benefit. Daily plus a cooldown gives you both promptness and a vetting window.
 

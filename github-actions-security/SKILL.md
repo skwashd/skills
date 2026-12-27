@@ -35,7 +35,7 @@ all exploited this.
 
 The pattern is known as a **"pwn request"**: a privileged trigger combined with a checkout of
 attacker-controlled fork code, so that code from an unmerged pull request executes with the base
-repository's token and secrets. As of 2026 `actions/checkout` blocks the most common form of this
+repository's token and secrets. `actions/checkout` blocks the most common form of this
 by default (see §2), but that is a backstop, not a licence to use these triggers.
 
 **What to do instead:**
@@ -93,14 +93,14 @@ upstream action can silently substitute malicious code.
 saves the authentication token in the local git config, where subsequent steps can read and
 abuse it. Disabling this limits credential exposure if a later step is compromised.
 
-### `actions/checkout` Now Blocks Pwn Requests — Make Sure You Have That Version
+### `actions/checkout` Blocks Pwn Requests by Default — Make Sure You Have That Version
 
 Since `v7.0.0` (June 2026), `actions/checkout` **refuses by default to check out fork pull
 request code** under `pull_request_target` or `workflow_run`. It detects the telltale unsafe
 inputs and fails rather than fetching attacker-controlled code into a privileged context:
 
 ```yaml
-# All of these are now blocked by default under pull_request_target / workflow_run
+# All of these are blocked by default under pull_request_target / workflow_run
 ref: refs/pull/${{ github.event.pull_request.number }}/merge
 ref: ${{ github.event.pull_request.head.sha }}
 repository: ${{ github.event.pull_request.head.repo.full_name }}
@@ -184,7 +184,7 @@ Lightweight tags have no `^{}` line and point straight at the commit.
 - Run [**zizmor**](https://github.com/zizmorcore/zizmor) locally and in CI — its `unpinned-uses` and `impostor-commit` audits
   catch both missing pins and commits that don't correspond to any real released state.
 - Use [**pinact**](https://github.com/suzuki-shunsuke/pinact) to automatically convert tag-based references to SHA pins.
-  Note that `v4.0.0` was a breaking release: version comments are now mandatory, the `-review`
+  Note that `v4.0.0` was a breaking release: version comments are mandatory, the `-review`
   option was removed, and `-no-api` was added for validating pins offline.
 
 ### Important Caveat
@@ -430,7 +430,7 @@ Dependabot opens a PR the moment a release is published — giving you no time t
 the upstream was compromised (as happened with tj-actions, Ultralytics and Trivy). A delay of a
 few days allows the community to catch most compromised or broken releases before you merge them.
 
-GitHub now applies a **3-day cooldown by default**, even when `cooldown` is absent from the
+GitHub applies a **3-day cooldown by default**, even when `cooldown` is absent from the
 config entirely. Set it explicitly at 3 days anyway: writing anything shorter produces a config
 that looks stricter than the platform default while actually being weaker, and stating the value
 gives you an obvious place to raise it.
