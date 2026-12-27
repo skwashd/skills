@@ -261,6 +261,7 @@ scripts/_infer_iam.py                            Internal: Resource ARN → IAM 
 scripts/_probe_creds.py                          Internal: AWS credential probe
 scripts/_aws_validate.py                         Internal: wraps validate-state-machine-definition
 scripts/_aws_test_state.py                       Internal: wraps test-state with mocks
+scripts/_arn.py                                  Internal: Task Resource → integration pattern
 scripts/render_mermaid.py                        Mermaid diagram for review
 scripts/deploy/emit_{terraform,sam,cdk,cloudformation,cli}.py   On-demand IaC emitters
 templates/                                       Canonical starting points (read these before authoring)

@@ -14,6 +14,8 @@ import shutil
 import subprocess
 from dataclasses import dataclass, field
 
+import _arn
+
 
 @dataclass
 class TestStateResult:
@@ -30,11 +32,7 @@ def _needs_mock(state: dict) -> bool:
     if t in ("Map", "Parallel"):
         return True
     if t == "Task":
-        r = state.get("Resource", "")
-        if ":activity:" in r:
-            return True
-        if ".sync" in r or r.endswith(":2") or ".waitForTaskToken" in r:
-            return True
+        return _arn.integration_pattern(state.get("Resource")) != _arn.REQUEST_RESPONSE
     return False
 
 

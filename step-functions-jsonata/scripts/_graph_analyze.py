@@ -30,6 +30,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+import _arn
 from _jsonata_syntax import extract_inner, is_jsonata_string
 
 
@@ -302,13 +303,14 @@ def _check_task_express(
     if target_type != "EXPRESS":
         return
     resource = state.get("Resource", "")
-    if ".sync" in resource or resource.endswith(":2"):
+    pattern = _arn.integration_pattern(resource)
+    if pattern == _arn.SYNC:
         result.add("error", "E_EXPRESS_SYNC", f"{path}.Resource",
                    f"'.sync' pattern is forbidden in Express workflows (Resource: {resource})")
-    if ".waitForTaskToken" in resource:
+    if pattern == _arn.CALLBACK:
         result.add("error", "E_EXPRESS_TOKEN", f"{path}.Resource",
                    f"'.waitForTaskToken' is forbidden in Express workflows (Resource: {resource})")
-    if ":activity:" in resource:
+    if pattern == _arn.ACTIVITY:
         result.add("error", "E_EXPRESS_ACTIVITY", f"{path}.Resource",
                    f"Activities are forbidden in Express workflows (Resource: {resource})")
 
