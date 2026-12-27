@@ -155,12 +155,12 @@ arn:aws:states:::aws-sdk:<service>:<action>
 arn:aws:states:::aws-sdk:<service>:<action>.waitForTaskToken
 ```
 
-The IAM action is typically `<service>:<Action>` with the first letter of `<Action>` uppercased (SDK is camelCase; IAM is PascalCase).
+The IAM action is typically `<service>:<Action>` with the first letter of `<Action>` uppercased (SDK is camelCase; IAM is PascalCase). The SDK service name is not always the IAM prefix: `bedrockruntime` → `bedrock`, `sfn` → `states`, `cloudwatchlogs` → `logs`, `elasticloadbalancingv2` → `elasticloadbalancing`, `efs` → `elasticfilesystem`, `eventbridge` → `events`, `sesv2` → `ses`. Some actions are authorised by a differently named IAM action, for example Bedrock `converse` needs `bedrock:InvokeModel`. `scripts/_infer_iam.py` applies these mappings.
 
 Examples:
 - `arn:aws:states:::aws-sdk:s3:headObject` → `s3:HeadObject`
 - `arn:aws:states:::aws-sdk:secretsmanager:getSecretValue` → `secretsmanager:GetSecretValue`
-- `arn:aws:states:::aws-sdk:bedrock-runtime:invokeModel` → `bedrock:InvokeModel`
+- `arn:aws:states:::aws-sdk:bedrockruntime:invokeModel` → `bedrock:InvokeModel` (the SDK service name has no hyphen; prefer the optimised `arn:aws:states:::bedrock:invokeModel`)
 - `arn:aws:states:::aws-sdk:kinesis:putRecords` → `kinesis:PutRecords`
 
 Doc: https://docs.aws.amazon.com/step-functions/latest/dg/supported-services-awssdk.html
@@ -173,11 +173,11 @@ Not Task integrations but use the same ARN shape:
 
 | Resource ARN | Purpose | IAM actions |
 |---|---|---|
-| `arn:aws:states:::s3:getObject` | ItemReader: CSV/JSON/JSONL/Parquet from S3 | `s3:GetObject`, `s3:ListBucket` |
-| `arn:aws:states:::s3:listObjectsV2` | ItemReader: iterate object keys | `s3:ListBucket` |
-| `arn:aws:states:::s3:putObject` | ResultWriter: write results back to S3 | `s3:PutObject`, `s3:AbortMultipartUpload` |
+| `arn:aws:states:::s3:getObject` | ItemReader: CSV/JSON/JSONL/Parquet from S3 | `s3:GetObject` on the object |
+| `arn:aws:states:::s3:listObjectsV2` | ItemReader: iterate object keys | `s3:ListBucket` on the bucket, `s3:GetObject` on `<bucket>/<prefix>*` |
+| `arn:aws:states:::s3:putObject` | ResultWriter: write results back to S3 | `s3:PutObject`, `s3:GetObject`, `s3:ListMultipartUploadParts`, `s3:AbortMultipartUpload` on `<bucket>/<prefix>/*` |
 
-For Distributed Map execution-role permissions on the state machine itself: `states:StartExecution`, `states:DescribeExecution`, `states:StopExecution`, `states:RedriveExecution`. The `Resource` scope is the state machine's own ARN.
+For Distributed Map execution-role permissions on the state machine itself: `states:StartExecution` on the state machine's own ARN and `states:DescribeExecution` on `arn:aws:states:<region>:<account>:execution:<name>:*`, plus `states:RedriveExecution` if you redrive Map Runs. The inference emits these with `"Resource": "*"` because the machine's own ARN is not known from the ASL; scope them in your IaC. KMS-encrypted buckets also need `kms:Decrypt`, `kms:Encrypt` and `kms:GenerateDataKey` on the key. Source: https://docs.aws.amazon.com/step-functions/latest/dg/iam-policies-eg-dist-map.html
 
 ## When an integration isn't listed
 

@@ -173,6 +173,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--name", required=True)
     ap.add_argument("--type", default="STANDARD", choices=["STANDARD", "EXPRESS"])
     ap.add_argument("--outdir", required=True)
+    _infer_iam.add_emit_args(ap)
     args = ap.parse_args(argv)
 
     with open(args.asl) as f:
@@ -185,10 +186,7 @@ def main(argv: list[str]) -> int:
         f.write(asl_text)
 
     # Policy
-    policy = _infer_iam.infer_policy(doc)
-    for stmt in policy.get("Statement", []):
-        stmt.pop("Comment", None)
-        stmt["Action"] = [a for a in stmt["Action"] if not a.startswith("#")]
+    policy = _infer_iam.policy_for_emit(doc, args)
     with open(os.path.join(args.outdir, "policy.json"), "w") as f:
         json.dump(policy, f, indent=2)
 

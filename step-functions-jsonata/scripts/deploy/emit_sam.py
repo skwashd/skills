@@ -96,6 +96,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--name", required=True)
     ap.add_argument("--type", default="STANDARD", choices=["STANDARD", "EXPRESS"])
     ap.add_argument("--outdir", required=True)
+    _infer_iam.add_emit_args(ap)
     args = ap.parse_args(argv)
 
     with open(args.asl) as f:
@@ -118,25 +119,10 @@ def main(argv: list[str]) -> int:
         substitution_block = "        Dummy: unused"
 
     # Build inline Statements list for Policies[0].Statement
-    policy = _infer_iam.infer_policy(doc, include_logging=False, include_xray=False)
-    stmts = []
-    for stmt in policy["Statement"]:
-        actions = [a for a in stmt.get("Action", []) if not a.startswith("#")]
-        if not actions:
-            continue
-        stmts.append({
-            "Effect": stmt.get("Effect", "Allow"),
-            "Action": actions,
-            "Resource": stmt.get("Resource", "*"),
-        })
-
-    statement_lines: list[str] = []
-    for s in stmts:
-        statement_lines.append(f"          - Effect: {s['Effect']}")
-        statement_lines.append(f"            Action:")
-        for a in s["Action"]:
-            statement_lines.append(f"              - {json.dumps(a)}")
-        statement_lines.append(f"            Resource: {json.dumps(s['Resource'])}")
+    policy = _infer_iam.policy_for_emit(doc, args, include_logging=False, include_xray=False)
+    # JSON is valid YAML flow syntax, so each statement is written verbatim
+    # (including any Condition from --extra-iam).
+    statement_lines = [f"          - {json.dumps(s)}" for s in policy["Statement"]]
 
     out = _TEMPLATE.format(
         name=args.name,

@@ -408,9 +408,17 @@ def main(argv: list[str]) -> int:
     report.issues = analysis.issues
     report.jsonata_errors = jsonata_errors
 
-    # IAM preview
+    # IAM preview: unresolved permissions are warnings, so they surface
+    # before anyone emits deployment scaffolding.
     try:
-        report.iam_policy = _infer_iam.infer_policy(doc)
+        perms = _infer_iam.resolve(doc)
+        report.iam_policy = _infer_iam.build_policy(perms)
+        for u in perms.unresolved:
+            report.issues.append(_graph_analyze.Issue(
+                "warning", "W_IAM_UNRESOLVED", u.path,
+                f"could not infer IAM permissions for {u.resource} ({u.reason}); "
+                "the deploy emitters will refuse to write a policy until you supply them "
+                "with --extra-iam"))
     except Exception as e:  # noqa: BLE001
         report.iam_policy = {"error": str(e)}
 

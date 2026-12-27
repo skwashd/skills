@@ -126,6 +126,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--outdir", required=True)
     ap.add_argument("--force-s3", action="store_true",
                     help="always use DefinitionS3Location (default: auto by size)")
+    _infer_iam.add_emit_args(ap)
     args = ap.parse_args(argv)
 
     with open(args.asl) as f:
@@ -140,11 +141,7 @@ def main(argv: list[str]) -> int:
     placeholders = _find_placeholders(asl_text)
     use_s3 = args.force_s3 or len(asl_text) > _INLINE_SOFT_LIMIT
 
-    policy = _infer_iam.infer_policy(json.loads(asl_text))
-    # Strip comment entries for CFN
-    for stmt in policy.get("Statement", []):
-        stmt.pop("Comment", None)
-        stmt["Action"] = [a for a in stmt["Action"] if not a.startswith("#")]
+    policy = _infer_iam.policy_for_emit(json.loads(asl_text), args)
 
     template = _build_template(args.name, asl_text, args.type, placeholders, policy, use_s3)
 

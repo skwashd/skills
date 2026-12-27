@@ -117,6 +117,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--name", required=True)
     ap.add_argument("--type", default="STANDARD", choices=["STANDARD", "EXPRESS"])
     ap.add_argument("--outdir", required=True)
+    _infer_iam.add_emit_args(ap)
     args = ap.parse_args(argv)
 
     with open(args.asl) as f:
@@ -133,12 +134,7 @@ def main(argv: list[str]) -> int:
     placeholders = _find_placeholders(doc)
     subs = "\n".join(f"    # {p} = ..." for p in placeholders) or "    # (no substitutions detected)"
 
-    policy = _infer_iam.infer_policy(doc)
-    # Strip comments that infer_policy adds for unknown resources — Terraform jsonencode
-    # won't preserve them either way; ensure valid JSON.
-    for stmt in policy.get("Statement", []):
-        stmt.pop("Comment", None)
-        stmt["Action"] = [a for a in stmt["Action"] if not a.startswith("#")]
+    policy = _infer_iam.policy_for_emit(doc, args)
 
     tf = (_TERRAFORM_TEMPLATE
           .replace("%NAME%", args.name)
