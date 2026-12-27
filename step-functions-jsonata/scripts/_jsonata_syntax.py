@@ -44,6 +44,42 @@ _BARE_DOLLAR = re.compile(r"(?:^|[^\w$])\$(?![a-zA-Z_$])")
 _BARE_DOUBLE_DOLLAR = re.compile(r"(?:^|[^\w$])\$\$(?![a-zA-Z_$])")
 
 
+def _blank_literals(text: str) -> str:
+    """Replace the contents of string literals, backtick names and /* */
+    comments with spaces, so the forbidden-token checks only see code.
+
+    `'$'` or `"US$ "` inside a string is data, not a context reference.
+    Handles backslash escapes inside strings. An unterminated literal is
+    blanked to the end; the parser reports it as a syntax error.
+    """
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch in ("'", '"', "`"):
+            out.append(" ")
+            i += 1
+            while i < n and text[i] != ch:
+                if text[i] == "\\" and ch != "`" and i + 1 < n:
+                    out.append("  ")
+                    i += 2
+                    continue
+                out.append(" ")
+                i += 1
+            if i < n:
+                out.append(" ")
+                i += 1
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            end = n if end < 0 else end + 2
+            out.append(" " * (end - i))
+            i = end
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
 def is_jsonata_string(value: object) -> bool:
     """Return True if `value` is a string wrapped in {% %}."""
     return isinstance(value, str) and bool(_EXPR_RE.match(value))
@@ -69,12 +105,14 @@ def check_expression(expr: str) -> Tuple[bool, Optional[str]]:
     if not inner:
         return False, "empty JSONata expression"
 
-    # Step Functions specific rejections.
-    if _FORBIDDEN_EVAL.search(inner):
+    # Step Functions specific rejections, checked on code only (string
+    # literals and comments blanked out).
+    code = _blank_literals(inner)
+    if _FORBIDDEN_EVAL.search(code):
         return False, "$eval(...) is blocked by Step Functions; use $parse(...)"
-    if _BARE_DOUBLE_DOLLAR.search(inner):
+    if _BARE_DOUBLE_DOLLAR.search(code):
         return False, "bare $$ is forbidden in Step Functions JSONata; use $states.context"
-    if _BARE_DOLLAR.search(inner):
+    if _BARE_DOLLAR.search(code):
         # Check if it's just `$` used in a position other than as a variable reference.
         # We accept $foo, $states.*, $$numeric JSONata functions like $count, $sum, etc.
         return False, (
