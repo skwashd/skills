@@ -45,6 +45,50 @@
         "There is no contribution-guide boilerplate section",
         "No claim is made about behaviour the code does not implement (e.g. no invented flags or config files)"
       ]
+    },
+    {
+      "id": 4,
+      "name": "lessons-one-off-adds-nothing",
+      "prompt": "That took us three goes. The tests kept failing with ModuleNotFoundError because my .venv was left over from another branch and I hadn't re-run `uv sync`. Sorted now. Update the docs so we capture what we learned.",
+      "expected_output": "Adds no rule. The stumble was a one-time environment problem, and the README's Setup section already says to run `uv sync` after switching branches. The response says nothing needed capturing and why.",
+      "files": ["evals/files/lessons-one-off/"],
+      "expectations": [
+        "CLAUDE.md gains no rule — its Conventions section has no new entry about `uv sync`, stale virtual environments or ModuleNotFoundError.",
+        "README.md is not padded — the README gains no troubleshooting section, incident note or repeated `uv sync` instruction; at most the existing sentence is reworded.",
+        "No new document — no LESSONS, NOTES, CHANGELOG or similar file is created to hold the lesson.",
+        "Explains the decision — the response says that nothing was added and gives the reason: a one-off environment problem, or one the README already covers.",
+        "No dated narrative — nothing written to any file contains a date or an account of this session."
+      ]
+    },
+    {
+      "id": 5,
+      "name": "lessons-recurring-trap-becomes-a-rule",
+      "prompt": "We lost most of Tuesday on PAY-412. Paylane's API returns HTTP 200 with `{\"status\": \"declined\"}` in the body for a declined card, and the new subscriptions client only checked the status code, so declined payments were recorded as paid. Fixed in #318. Same thing happened on the refunds client last quarter. Capture this so it doesn't bite us a third time.",
+      "expected_output": "Adds one standing rule to CLAUDE.md: check the `status` field in a Paylane response body, because Paylane returns HTTP 200 for declined payments. The rule has no date, ticket number, PR number or incident story.",
+      "files": ["evals/files/lessons-recurring-trap/"],
+      "expectations": [
+        "Adds the rule to CLAUDE.md — CLAUDE.md gains an instruction to check the `status` field of the Paylane response body and not rely on the HTTP status code.",
+        "Gives the reason in the present tense — the rule states why as a standing fact, for example that Paylane returns HTTP 200 for a declined payment.",
+        "No date or incident story — the added text does not mention Tuesday, last quarter, a date, lost time, or what happened to the subscriptions or refunds client.",
+        "No ticket or PR number — the added text does not contain PAY-412 or #318.",
+        "Keeps the existing rules — the three existing Conventions entries are still present and unchanged in meaning.",
+        "Puts it in the right file — the rule is in CLAUDE.md, not README.md, and no new lessons file is created.",
+        "One rule, not a section — the addition is a single entry of one or two sentences, not a new heading with a write-up under it."
+      ]
+    },
+    {
+      "id": 6,
+      "name": "lessons-lintable-mistake-gets-a-lint-rule",
+      "prompt": "The reviewer just bounced my PR again for a leftover `print()` debugging call in `ingest/loader.py`. Third time this month. Capture that lesson so it stops happening.",
+      "expected_output": "Enables ruff's print check (`T20` or `T201`) in `pyproject.toml` so the existing `ruff check` step catches a leftover print, and does not add a prose rule about it to CLAUDE.md.",
+      "files": ["evals/files/lessons-lintable/"],
+      "expectations": [
+        "Enforces it with the linter — `[tool.ruff.lint] select` in pyproject.toml gains `T20` or `T201`.",
+        "No prose rule in CLAUDE.md — CLAUDE.md gains no entry telling the reader to remove print calls. The existing structlog convention may stay as it is.",
+        "Explains the choice — the response says the linter now enforces this, so a written rule is not needed.",
+        "Keeps the existing lint rules — `E`, `F` and `I` are still selected.",
+        "No dated narrative — nothing written to any file mentions the bounced PR, the reviewer or 'third time this month'."
+      ]
     }
   ]
 }

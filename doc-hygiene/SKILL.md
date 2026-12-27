@@ -8,7 +8,7 @@ compatibility: >
   (e.g. terraform-docs) only where the project already uses them.
 metadata:
   author: skwashd
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Doc Hygiene
@@ -59,4 +59,6 @@ Answer explicitly: either "docs updated: <files, what changed>" or "no doc chang
 
 ## Lessons-Learned Capture
 
-When a session surfaced a rule the hard way — a mistake got fixed, a convention was clarified, a security issue was corrected — record it in the nearest CLAUDE.md so it never has to be relearned. Write the rule plus the one-line why ("Pin runner toolchains explicitly — image updates broke the build on 2026-03-04"). Rules for agents go in CLAUDE.md; procedures for humans go in the README. Before adding, check the rule isn't already there in different words.
+Most stumbles in a session are one-offs. A rule written for one becomes a caution that every later session has to read and step around, so the bar for adding to CLAUDE.md is high: add a rule only when the same mistake is likely to recur in future sessions and nothing in the code, the tooling or the existing docs would already prevent it. A convention the repo cannot express, a trap in the toolchain and a security requirement all qualify. A typo, a one-time environment problem and anything the next session would work out by reading the code do not. Where a linter, test or hook can enforce the rule, add that instead of prose.
+
+Write the rule as a standing instruction with its reason in the present tense ("Pin runner toolchains explicitly — runner image updates change preinstalled versions without notice"). Leave out dates, incident stories, and ticket or PR numbers: the rule earns its place by what it prevents, not by how it was found, and a dated narrative reads as history rather than as an instruction. Rules for agents go in CLAUDE.md; procedures for humans go in the README. Before adding, check the rule isn't already there in different words.

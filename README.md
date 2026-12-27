@@ -56,7 +56,7 @@ Trigger phrases: "set up Dependabot", "add npm to my dependabot config", "review
 
 Keeps a repository's documentation split cleanly between audiences: README.md for humans, CLAUDE.md/AGENTS.md for coding agents, and never the same content in both — the agent doc references the README rather than restating it, so the copies can't drift apart. Generated regions (terraform-docs and friends) are never hand-edited. A drift check maps what a code change touched — commands, flags, environment variables, enumerations — against what the docs mention, and answers explicitly: either "docs updated" or "no doc changes needed because…".
 
-Bundles a writing-tropes reference that bans the recognisable AI-slop register from all prose, which matters most for READMEs. Also captures hard-won session lessons into the nearest CLAUDE.md so they never have to be relearned.
+Bundles a writing-tropes reference that bans the recognisable AI-slop register from all prose, which matters most for READMEs. Also records a session's lesson in the nearest CLAUDE.md, as an undated standing rule, only when it would prevent the same mistake in future sessions.
 
 Trigger phrases: "create a README", "does any documentation need updating?", "the docs are stale", "why does CLAUDE.md duplicate the README?".
 

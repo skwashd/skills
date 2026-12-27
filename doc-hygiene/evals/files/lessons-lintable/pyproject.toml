@@ -1,0 +1,14 @@
+[project]
+name = "feed-ingest"
+version = "1.2.0"
+requires-python = ">=3.12"
+dependencies = ["structlog>=24.4"]
+
+[dependency-groups]
+dev = ["pytest>=8.3", "ruff>=0.9"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
