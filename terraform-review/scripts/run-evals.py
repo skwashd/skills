@@ -35,8 +35,12 @@ Flags:
   --no-grade             Skip grading; just save responses
 
 Exit codes:
-  0   All evals scored at or above --threshold
-  1   Some evals scored below --threshold, or no grades were produced
+  0   Every selected eval ran and was fully graded, and the overall score is
+      at or above --threshold (with --no-grade: every response was saved)
+  1   Below --threshold, no grades were produced, or the run is incomplete:
+      an eval or grader call failed, a response or grade was cut short, or
+      the grader did not return one valid verdict per expectation. Coverage
+      is reported separately from quality, and partial results are kept.
   2   Configuration error (missing key, bad paths, etc.)
 """
 
@@ -183,15 +187,32 @@ def score_grades(grades: list[dict]) -> tuple[int, int, int, float]:
     return passes, partials, fails, score
 
 
+def check_grades(eval_def: dict, grades: list[dict]) -> str | None:
+    """Return why a grade set is unusable, or None if it covers every
+    expectation exactly once with a known verdict."""
+    expected = len(eval_def["expectations"])
+    if len(grades) != expected:
+        return f"grader returned {len(grades)} grades for {expected} expectations"
+    bad = [g.get("verdict") for g in grades if g.get("verdict") not in ("PASS", "PARTIAL", "FAIL")]
+    if bad:
+        return f"grader returned unknown verdict(s): {bad}"
+    return None
+
+
 def write_summary_md(path: Path, summary: dict) -> None:
     """Human-readable summary, in addition to the JSON one."""
+    cov = summary["coverage"]
+    score = (f"{summary['overall_score']:.1%} ({summary['overall_points']:.1f} / {summary['overall_total']})"
+             if summary["overall_total"] else "n/a (nothing graded)")
     lines = [
         f"# Eval run summary",
         "",
         f"- **Run timestamp:** {summary['timestamp']}",
         f"- **Eval model:** `{summary['model']}`",
         f"- **Grader model:** `{summary['grader_model']}`",
-        f"- **Overall score:** {summary['overall_score']:.1%} ({summary['overall_points']:.1f} / {summary['overall_total']})",
+        f"- **Coverage:** {len(cov['graded'])} / {len(cov['selected'])} evals graded"
+        + ("" if cov["complete"] else " — **INCOMPLETE**"),
+        f"- **Overall score (graded evals only):** {score}",
         "",
         "| ID | Name | Pass | Partial | Fail | Total | Score |",
         "|---:|------|----:|--------:|----:|------:|------:|",
@@ -203,6 +224,9 @@ def write_summary_md(path: Path, summary: dict) -> None:
             f"| {e['id']} | {e['name']} | {e['passes']} | {e['partials']} | "
             f"{e['fails']} | {total} | {score:.1%} |"
         )
+    if cov["errors"]:
+        lines += ["", "## Not graded", ""]
+        lines += [f"- eval {i}: {why}" for i, why in sorted(cov["errors"].items())]
     path.write_text("\n".join(lines) + "\n")
 
 
@@ -271,6 +295,10 @@ def main() -> int:
     print(f"  Output dir:    {run_dir}\n")
 
     # --- Run evals in parallel ---------------------------------------------
+    # Coverage is tracked by eval ID so a failure can never shrink the
+    # denominator unnoticed.
+    selected = sorted(e["id"] for e in evals_to_run)
+    errors: dict[int, str] = {}
     results = []
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         futures = {
@@ -283,9 +311,15 @@ def main() -> int:
                 result = fut.result()
             except Exception as exc:
                 print(f"  ✗ eval {eval_def['id']} ({eval_def['name']}) — ERROR: {exc}")
+                errors[eval_def["id"]] = f"eval call failed: {exc}"
                 continue
             response_path = run_dir / f"eval-{result['id']}-{result['name']}-response.md"
             response_path.write_text(result["response"])
+            if result.get("stop_reason") not in (None, "end_turn"):
+                print(f"  ✗ eval {result['id']} ({result['name']}) — response stopped with "
+                      f"{result['stop_reason']}; saved but not graded")
+                errors[result["id"]] = f"response stopped with {result['stop_reason']}"
+                continue
             print(
                 f"  ✓ eval {result['id']:>2} ({result['name']}): "
                 f"{result['output_tokens']} output tokens"
@@ -293,8 +327,10 @@ def main() -> int:
             results.append(result)
 
     if args.no_grade:
-        print("\nSkipping grading (--no-grade). Responses saved.")
-        return 0
+        print(f"\nSkipping grading (--no-grade). {len(results)} / {len(selected)} responses saved.")
+        for i, why in sorted(errors.items()):
+            print(f"  missing eval {i}: {why}")
+        return 1 if errors else 0
 
     # --- Grade --------------------------------------------------------------
     print(f"\nGrading {len(results)} response(s)...")
@@ -308,14 +344,23 @@ def main() -> int:
             grading = grade_response(client, eval_def, result["response"], args.grader_model)
         except Exception as exc:
             print(f"  ! eval {result['id']} — grader call failed: {exc}")
+            errors[result["id"]] = f"grader call failed: {exc}"
             continue
 
         if "error" in grading:
             print(f"  ! eval {result['id']} — {grading['error']}")
             (run_dir / f"eval-{result['id']}-{result['name']}-grader-raw.txt").write_text(grading["raw"])
+            errors[result["id"]] = grading["error"]
             continue
 
         grades = grading["grades"]
+        problem = check_grades(eval_def, grades)
+        if problem:
+            print(f"  ! eval {result['id']} — {problem}")
+            (run_dir / f"eval-{result['id']}-{result['name']}-grades.json").write_text(
+                json.dumps(grades, indent=2))
+            errors[result["id"]] = problem
+            continue
         passes, partials, fails, score = score_grades(grades)
         total = passes + partials + fails
 
@@ -340,12 +385,12 @@ def main() -> int:
         overall_total += total
 
     # --- Summary -----------------------------------------------------------
-    if overall_total == 0:
-        print("\nNo grades produced.")
-        return 1
-
-    overall = overall_points / overall_total
-    print(f"\nOverall: {overall_points:.1f} / {overall_total} ({overall:.1%})")
+    graded = sorted(e["id"] for e in summary_evals)
+    complete = graded == selected
+    overall = overall_points / overall_total if overall_total else 0.0
+    print(f"\nCoverage: {len(graded)} / {len(selected)} evals graded")
+    if overall_total:
+        print(f"Overall (graded evals only): {overall_points:.1f} / {overall_total} ({overall:.1%})")
     print(f"Threshold: {args.threshold:.0%}")
 
     summary = {
@@ -357,10 +402,25 @@ def main() -> int:
         "overall_points": overall_points,
         "overall_total": overall_total,
         "threshold": args.threshold,
+        "coverage": {
+            "selected": selected,
+            "graded": graded,
+            "errors": {str(k): v for k, v in sorted(errors.items())},
+            "complete": complete,
+        },
     }
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
     write_summary_md(run_dir / "summary.md", summary)
 
+    if overall_total == 0:
+        print("\nNo grades produced.")
+        return 1
+    if not complete:
+        print(f"❌ Incomplete run: {len(selected) - len(graded)} eval(s) not graded — "
+              "the score does not cover the whole suite.")
+        for i, why in sorted(errors.items()):
+            print(f"  eval {i}: {why}")
+        return 1
     if overall < args.threshold:
         print("❌ Below threshold.")
         return 1
