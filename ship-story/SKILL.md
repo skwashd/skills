@@ -194,7 +194,7 @@ harder to quietly narrow the definition of done afterwards.
 ### 6. Watch the checks
 
 ```bash
-gh pr checks --watch --fail-fast
+gh pr checks --watch
 ```
 
 Use this rather than `gh run watch`. Two reasons, both of which matter in an
@@ -207,20 +207,37 @@ agent session:
   the run failed** unless you pass `--exit-status`. Relying on it means walking straight
   past a red pipeline into the merge step.
 
-`--fail-fast` stops at the first failure, which also guarantees the run has finished
-before you ask for its logs — `gh run view` refuses to return logs for a run still in
-progress.
+Don't add `--fail-fast`. It stops watching at the first failed check while other jobs
+in the same workflow run may still be going, and `gh run view` refuses to return logs
+for a run that is still in progress.
 
-**When it fails, read the logs. Do not guess.**
+**When it fails, read the logs of the check that failed. Do not guess.** Find the run
+from the failed check itself, not from "the newest run on this branch". That run may be
+a docs workflow that passed, or a run for a commit pushed since.
 
 ```bash
-run_id=$(gh run list --branch "$(git rev-parse --abbrev-ref HEAD)" \
-  --limit 1 --json databaseId --jq '.[0].databaseId')
-gh run view "$run_id" --log-failed
+head_sha=$(gh pr view --json headRefOid --jq .headRefOid)
+gh pr checks --json name,bucket,link,workflow \
+  --jq '.[] | select(.bucket == "fail") | [.workflow, .name, .link] | @tsv'
 ```
 
-The explicit `run_id` is not optional: `gh run view --log-failed` also requires a run ID
-non-interactively, for the same reason as above.
+Each failed GitHub Actions check links to
+`https://github.com/<owner>/<repo>/actions/runs/<run-id>/job/<job-id>`. Take the run ID
+from that link and confirm it belongs to the PR's current head commit before reading
+its logs:
+
+```bash
+gh run view <run-id> --json headSha,status,attempt --jq '[.headSha, .status, .attempt] | @tsv'
+# headSha must equal $head_sha; status must be "completed" (if not, `gh run watch <run-id>`)
+gh run view <run-id> --log-failed
+```
+
+The explicit run ID is not optional: `gh run view --log-failed` also requires one
+non-interactively, for the same reason as above. If the run was re-run, `--attempt <n>`
+selects the attempt that failed. If you pushed again since, the old failure is stale:
+wait for the checks on the new head. A failed check whose link is not an Actions run
+(an external CI or app check) has no `gh run` logs. Open its link, or report its name
+and link.
 
 That gives you the failing job's output directly. Read it, form a specific hypothesis
 about the cause, fix that, and push. Never push a speculative change hoping the result
@@ -232,7 +249,8 @@ Other useful invocations:
 ```bash
 gh run list --limit 5
 gh run view <run-id> --log
-gh pr checks --json name,state,bucket
+gh run view <run-id> --job <job-id> --log
+gh pr checks --json name,state,bucket,link,workflow
 ```
 
 ### 7. Merge
