@@ -201,7 +201,7 @@ Full decision rubric with cost and throughput numbers: `references/express-vs-st
 
 ## What must never appear in output
 
-This is enforced by the validator, but know it by heart. **None of these may appear in any ASL this skill produces:**
+The validator enforces this. **None of these may appear in any ASL this skill produces:**
 
 - Top-level or per-state `"QueryLanguage"` other than `"JSONata"`.
 - Any of: `InputPath`, `OutputPath`, `Parameters`, `ResultSelector`, `ResultPath`, `Result` (on Pass), any field ending in `Path` (`ItemsPath`, `MaxConcurrencyPath`, `SecondsPath`, `TimestampPath`, `ErrorPath`, `CausePath`, etc.), the `.$` field-name suffix.
