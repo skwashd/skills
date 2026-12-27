@@ -1,6 +1,6 @@
 ---
 name: jira-acli
-description: Read, create and update Jira work items using the Atlassian CLI (acli). Use this skill whenever the user mentions Jira, acli, an epic, a story, a ticket, a work item, an issue key, a backlog, or acceptance criteria — including when they ask to pull a ticket in, break an epic into stories, push stories to Jira, check what a ticket says, or start work from a ticket. Use it even when they do not name Jira explicitly, if the request involves work items that live in a tracker. Do not fall back to guessing acli syntax or calling the Jira REST API directly without first following the discovery steps here.
+description: Read, create and update Jira work items using the Atlassian CLI (acli). Use this skill whenever the user mentions Jira, acli, an epic, a story, a ticket, a work item, an issue key, a backlog, or acceptance criteria — including when they ask to pull a ticket in, break an epic into stories, push stories to Jira, check what a ticket says, or start work from a ticket. Use it even when they do not name Jira explicitly, if the request involves work items that live in a tracker and the project is configured for Jira.
 allowed-tools: Read Write Edit Glob Grep WebFetch Bash(acli *) Bash(jq *) Bash(curl *)
 license: MIT
 compatibility: >
