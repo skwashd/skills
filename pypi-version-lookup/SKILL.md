@@ -9,7 +9,7 @@ compatibility: >
   fallback is documented for environments without jq.
 metadata:
   author: skwashd
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # PyPI Version Lookup
@@ -63,12 +63,12 @@ uv run --script check_versions.py fastapi torch transformers ruff
 
 It reports the latest version, yanked status, release age, and `requires_python`
 for each package in one pass, and exits non-zero if any lookup failed or any
-package is yanked. Pass `--max-age-hours 24` to also fail on releases younger
+package is yanked. Pass `--max-age-hours 72` to also fail on releases younger
 than the cooldown window (see below), which makes it usable directly as a CI or
 pre-commit gate:
 
 ```bash
-uv run --script check_versions.py --max-age-hours 24 fastapi ruff
+uv run --script check_versions.py --max-age-hours 72 fastapi ruff
 ```
 
 Three reasons it exists rather than another `curl | jq` pipeline:
@@ -269,9 +269,9 @@ to the Index API and that the key "may be removed entirely from this API respons
 been removed from the per-version endpoint. If you need to walk releases to find the highest
 non-yanked one, prefer the Index API (see below), where `yanked` is exposed per file.
 
-## Fresh-release cooldown (24 hours)
+## Fresh-release cooldown (3 days)
 
-A version that was uploaded in the last 24 hours has had no time to be vetted by the wider community. Compromised maintainer accounts and accidental bad releases are most often caught within the first day. Refuse to pin anything younger than that, and pin the previous release instead.
+A version that was uploaded in the last 3 days has had little time to be vetted by the wider community. Compromised maintainer accounts and accidental bad releases are most often caught within the first few days. Refuse to pin anything younger than that, and pin the newest release that is old enough instead. Three days matches the cooldown GitHub applies to Dependabot version updates by default, so a hand-pinned version and a Dependabot PR are held to the same window.
 
 The PyPI JSON API exposes upload times under `urls[]`. **Use `upload_time_iso_8601`, not
 `upload_time`** — the two look interchangeable and are not:
@@ -283,7 +283,7 @@ upload_time_iso_8601: "2026-05-14T19:25:26.443000Z"    <- explicit Z (UTC), micr
 
 Both are UTC, but only the second *says* so. Most date libraries will parse the first as local
 time, silently shifting the computed age by your timezone offset — which in Australia is enough
-to slip a 14-hour-old release past a 24-hour check.
+to slip a 62-hour-old release past a 72-hour check.
 
 Take the earliest upload time across the release's files rather than `[0]`, since file order in
 the response is not guaranteed:
@@ -297,7 +297,7 @@ version=$(jq -er '.info.version' <<<"$json")
 upload_time=$(jq -er '[.urls[].upload_time_iso_8601] | min' <<<"$json")
 
 age=$(( $(date -u +%s) - $(date -u -d "${upload_time}" +%s) ))
-if [ "$age" -lt 86400 ]; then
+if [ "$age" -lt 259200 ]; then   # 3 days
   echo "${pkg}==${version} is only $((age/3600))h old; refusing to pin" >&2
   exit 1
 fi
@@ -308,7 +308,7 @@ Note this fetches the JSON once and queries it twice with a here-string, rather 
 requests for the same document.
 
 If the latest release is too fresh, use the Index API to find the highest non-yanked version
-whose upload time is more than 24 hours ago (see below) — `.releases` on the JSON API would also
+whose upload time is more than 3 days ago (see below) — `.releases` on the JSON API would also
 work but is deprecated.
 
 On macOS / BSD, `date -u -d` is not available. Use

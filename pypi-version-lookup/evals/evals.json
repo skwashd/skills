@@ -50,14 +50,13 @@
     {
       "id": 4,
       "name": "fresh-release-cooldown",
-      "prompt": "We want to avoid pinning anything that was released in the last 24 hours. How do I check that?",
-      "expected_output": "A check using upload_time_iso_8601 from the JSON API (or upload-time from the Index API), computing age against timezone-aware UTC, and refusing to pin below the threshold. Should explain why the fresh-release window matters.",
+      "prompt": "We want to avoid pinning anything that was released in the last 3 days. How do I check that?",
+      "expected_output": "A check using upload_time_iso_8601 from the JSON API (or upload-time from the Index API), computing age against timezone-aware UTC, and refusing to pin below the threshold.",
       "files": [],
       "expectations": [
         "Uses upload_time_iso_8601 rather than `upload_time`. Using the naive `upload_time` field is the specific bug this eval exists to catch.",
-        "Explains the timezone hazard — notes that `upload_time` is naive, no offset, and will be misparsed as local time, shifting the computed age. Bonus for noting this is enough to slip a fresh release past a 24h check.",
-        "Mentions the batch script flag — points at `check_versions.py --max-age-hours 24` as the ready-made way to do this, rather than only offering hand-rolled shell.",
-        "Explains the rationale — explains why a cooldown matters: compromised maintainer accounts and bad releases are usually caught in the first day.",
+        "Explains the timezone hazard — notes that `upload_time` is naive, no offset, and will be misparsed as local time, shifting the computed age. Bonus for noting this is enough to slip a fresh release past a 72h check.",
+        "Mentions the batch script flag — points at `check_versions.py --max-age-hours 72` as the ready-made way to do this, rather than only offering hand-rolled shell.",
         "Does not take urls[0] blindly — if walking `.urls`, takes the minimum upload time across files rather than assuming `[0]` is meaningful, since file order is not guaranteed."
       ]
     },

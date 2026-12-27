@@ -7,7 +7,7 @@
 
 Usage:
     uv run --script check_versions.py fastapi torch transformers
-    uv run --script check_versions.py --max-age-hours 24 fastapi torch
+    uv run --script check_versions.py --max-age-hours 72 fastapi torch
 
 Exit status:
     0  every package looked up cleanly and passed the checks
