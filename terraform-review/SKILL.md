@@ -396,13 +396,13 @@ Configure both plugins in `.tflint.hcl` (tflint also accepts `.tflint.json` if y
 ```hcl
 plugin "aws" {
   enabled = true
-  version = "0.48.0"
+  version = "0.50.0"
   source  = "github.com/terraform-linters/tflint-ruleset-aws"
 }
 
 plugin "dave-says" {
   enabled = true
-  version = "0.4.0"
+  version = "0.4.1"
   source  = "github.com/skwashd/tflint-ruleset-dave-says"
 }
 

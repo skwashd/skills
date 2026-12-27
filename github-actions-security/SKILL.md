@@ -364,7 +364,7 @@ would have silently picked up 1.27.0 during the window it was vulnerable. Set it
 ```yaml
 - uses: zizmorcore/zizmor-action@<sha> # vX.Y.Z
   with:
-    version: "1.29.0"
+    version: "1.33.1"
 ```
 
 A complete reference workflow that implements every rule in this skill lives at
