@@ -352,7 +352,7 @@ check that the file contains only the JSON document with no surrounding markdown
 5. Create the remainder.
 6. Verify the batch with JQL (step 4).
 
-Step 4 onwards can use `acli jira workitem create-bulk`, which takes a CSV or a JSON file
+Step 5 can use `acli jira workitem create-bulk`, which takes a CSV or a JSON file
 of several items. Note it does not change the discipline above: create and verify **one**
 item first, then bulk-create the rest. A bulk create that silently drops a custom field
 across twenty items is exactly the failure this skill exists to prevent, and `create-bulk`
