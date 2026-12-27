@@ -20,10 +20,6 @@ Look up the latest published version of a Python package from the PyPI JSON API 
 
 This skill shells out to `curl` and `jq`. Both are required.
 
-- Debian / Ubuntu: `apt install jq` (curl is usually preinstalled)
-- macOS: `brew install jq`
-- Alpine: `apk add jq curl`
-
 If `jq` is unavailable in the target environment, fall back to a Python one-liner that uses only the standard library:
 
 ```bash
@@ -94,12 +90,9 @@ Replace `<package>` with the exact PyPI package name (e.g., `requests`, `numpy`,
 
 ### Flags explained
 
-- `-s` — Silent mode; suppresses the progress meter.
-- `-S` — But still print errors. `-s` alone swallows the diagnostic along with the progress bar, which makes failures much harder to explain to the user. Always pair them.
-- `-f` — Fail on HTTP errors, returning a non-zero exit code instead of writing an HTML error page to stdout.
+- `-sS` — Silent, but still print errors. `-s` alone swallows the diagnostic along with the progress bar, which makes failures much harder to explain to the user. Always pair them.
+- `-f` — Exit non-zero on HTTP errors (the pipeline trap below depends on this).
 - `--retry 3` — curl's own retry with backoff, covering transient 5xx, 408, 429 and connection failures. This replaces a hand-rolled retry loop. **Do not add `--retry-all-errors`** — despite the name suggesting robustness, it makes curl retry a 404 as well, so every typo'd or missing package costs three pointless backoff rounds (measured: ~7s versus ~0.08s). A missing package will not appear on the third try.
-- `--max-time 15` — Abort if the entire request (including retries of a single attempt) takes too long.
-- `-A "$PYPI_UA"` — Identify the consumer, as PyPI's docs request.
 - `jq -e` — Exit non-zero if the result is `null` or `false`, so a missing field is an error rather than the literal string `null`.
 
 ### Detecting failure correctly — read this before copying any pipeline
