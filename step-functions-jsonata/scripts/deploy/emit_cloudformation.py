@@ -142,6 +142,10 @@ def main(argv: list[str]) -> int:
     use_s3 = args.force_s3 or len(asl_text) > _INLINE_SOFT_LIMIT
 
     policy = _infer_iam.policy_for_emit(json.loads(asl_text), args)
+    # The role holds the policy and the state machine refers to the role, so
+    # the state machine's own ARN is built from its fixed name, not a Ref.
+    _infer_iam.bind_self(policy, {k: {"Fn::Sub": v} for k, v in _infer_iam.self_arns(
+        "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:", args.name).items()})
 
     template = _build_template(args.name, asl_text, args.type, placeholders, policy, use_s3)
 

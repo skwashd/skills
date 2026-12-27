@@ -130,8 +130,18 @@ def main(argv: list[str]) -> int:
                  ["        // (no substitutions)"]
 
     policy = _infer_iam.policy_for_emit(doc, args, include_logging=True, include_xray=True)
+    # The state machine's own ARN, from its fixed name and the stack's tokens.
+    self_ts = {json.dumps(k): f"`{v}`" for k, v in _infer_iam.self_arns(
+        "arn:${cdk.Aws.PARTITION}:states:${cdk.Aws.REGION}:${cdk.Aws.ACCOUNT_ID}:", args.name).items()}
+
+    def stmt_ts(stmt: dict) -> str:
+        text = json.dumps(stmt)
+        for marker, expr in self_ts.items():
+            text = text.replace(marker, expr)
+        return _infer_iam.assert_bound(text)
+
     stmts_ts = [
-        f"    role.addToPolicy(iam.PolicyStatement.fromJson({json.dumps(stmt)}));"
+        f"    role.addToPolicy(iam.PolicyStatement.fromJson({stmt_ts(stmt)}));"
         for stmt in policy["Statement"]
     ]
 

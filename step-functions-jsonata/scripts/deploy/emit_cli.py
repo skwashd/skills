@@ -40,6 +40,8 @@ set -euo pipefail
 NAME="{name}"
 TYPE="{sfn_type}"
 REGION="${{AWS_REGION:-$(aws configure get region)}}"
+read -r ACCOUNT_ID CALLER_ARN < <(aws sts get-caller-identity --query '[Account,Arn]' --output text)
+PARTITION="$(echo "${{CALLER_ARN}}" | cut -d: -f2)"
 ROLE_NAME="${{NAME}}-execution-role"
 LOG_GROUP="/aws/vendedlogs/states/${{NAME}}"
 ASL_FILE="{asl_basename}"
@@ -52,10 +54,15 @@ POLICY_FILE="policy.json"
 {env_exports}
 
 RENDERED_ASL="$(mktemp)"
-trap 'rm -f "$RENDERED_ASL"' EXIT
+RENDERED_POLICY="$(mktemp)"
+trap 'rm -f "$RENDERED_ASL" "$RENDERED_POLICY"' EXIT
 # Only the listed ${{Name}} tokens are replaced; JSONata's $states, $count,
 # $myVar etc. are left alone. Fails if any listed variable is unset.
 python3 render_asl.py "${{ASL_FILE}}" "${{RENDERED_ASL}}"{placeholder_args}
+# The policy names this state machine's own ARN (Distributed Map child
+# executions) with ${{Sfn...}} tokens; fill them for this account and region.
+SfnPartition="${{PARTITION}}" SfnRegion="${{REGION}}" SfnAccountId="${{ACCOUNT_ID}}" \
+  python3 render_asl.py "${{POLICY_FILE}}" "${{RENDERED_POLICY}}" SfnPartition SfnRegion SfnAccountId
 
 # -------------------------------------------------------------------
 # Step 2: create IAM role (idempotent)
@@ -69,7 +76,7 @@ fi
 
 aws iam put-role-policy --role-name "${{ROLE_NAME}}" \
   --policy-name "${{NAME}}-inline" \
-  --policy-document "file://${{POLICY_FILE}}"
+  --policy-document "file://${{RENDERED_POLICY}}"
 
 ROLE_ARN=$(aws iam get-role --role-name "${{ROLE_NAME}}" --query Role.Arn --output text)
 
@@ -78,7 +85,7 @@ ROLE_ARN=$(aws iam get-role --role-name "${{ROLE_NAME}}" --query Role.Arn --outp
 # -------------------------------------------------------------------
 aws logs create-log-group --log-group-name "${{LOG_GROUP}}" 2>/dev/null || true
 aws logs put-retention-policy --log-group-name "${{LOG_GROUP}}" --retention-in-days 14
-LOG_GROUP_ARN="arn:aws:logs:${{REGION}}:$(aws sts get-caller-identity --query Account --output text):log-group:${{LOG_GROUP}}:*"
+LOG_GROUP_ARN="arn:${{PARTITION}}:logs:${{REGION}}:${{ACCOUNT_ID}}:log-group:${{LOG_GROUP}}:*"
 
 # -------------------------------------------------------------------
 # Step 4: create or update the state machine
@@ -187,6 +194,9 @@ def main(argv: list[str]) -> int:
 
     # Policy
     policy = _infer_iam.policy_for_emit(doc, args)
+    # deploy.sh fills these from the caller identity before applying it.
+    _infer_iam.bind_self(policy, _infer_iam.self_arns(
+        "arn:${SfnPartition}:states:${SfnRegion}:${SfnAccountId}:", args.name))
     with open(os.path.join(args.outdir, "policy.json"), "w") as f:
         json.dump(policy, f, indent=2)
 

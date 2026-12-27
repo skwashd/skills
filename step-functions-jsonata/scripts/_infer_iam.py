@@ -52,6 +52,44 @@ class Permissions:
     unresolved: list[Unresolved] = field(default_factory=list)
 
 
+# -- The state machine's own ARN -----------------------------------------
+# A Distributed Map needs states:StartExecution on its own state machine and
+# states:DescribeExecution on its executions (AWS Step Functions developer
+# guide, "IAM policies for using Distributed Map states"). The definition
+# does not contain its own name or ARN, so the policy carries these markers.
+# They read as a pattern in the validator's preview; emitters must replace
+# them (bind_self) because each IaC tool spells partition, region and
+# account differently.
+SELF_STATE_MACHINE = "arn:${Partition}:states:${Region}:${AccountId}:stateMachine:${StateMachineName}"
+SELF_EXECUTIONS = "arn:${Partition}:states:${Region}:${AccountId}:execution:${StateMachineName}:*"
+
+
+def self_arns(prefix: str, name: str, suffix: str = "") -> dict[str, str]:
+    """Marker -> replacement for an ARN spelled `prefix + stateMachine:name`,
+    where `prefix` already holds the tool's own "arn:<partition>:states:
+    <region>:<account>:" expression."""
+    return {SELF_STATE_MACHINE: f"{prefix}stateMachine:{name}{suffix}",
+            SELF_EXECUTIONS: f"{prefix}execution:{name}:*{suffix}"}
+
+
+def bind_self(policy: dict, replacements: dict[str, object]) -> dict:
+    """Replace the SELF_* markers in every statement's Resource. A
+    replacement may be any JSON value (e.g. a CloudFormation Fn::Sub)."""
+    def swap(r):
+        return replacements.get(r, r) if isinstance(r, str) else r
+    for st in policy["Statement"]:
+        res = st.get("Resource")
+        st["Resource"] = [swap(r) for r in res] if isinstance(res, list) else swap(res)
+    return policy
+
+
+def assert_bound(text: str) -> str:
+    """Fail an emitter that would write an unreplaced SELF_* marker."""
+    if "${StateMachineName}" in text:
+        raise SystemExit("internal error: state machine ARN marker left in emitted policy")
+    return text
+
+
 # -- Static-value helpers -------------------------------------------------
 
 def _static(value: object) -> Optional[str]:
@@ -296,10 +334,13 @@ def _walk(machine: dict, path: str, out: Permissions) -> None:
                 _walk(proc, f"{sp}.ItemProcessor", out)
                 cfg = proc.get("ProcessorConfig") or {}
                 if cfg.get("Mode") == "DISTRIBUTED":
-                    # The parent starts child executions of itself. Its own
-                    # ARN is not known here, so the resource stays "*".
+                    # The parent starts and describes child executions of
+                    # itself. Its own ARN is not in the definition, so the
+                    # grant names it with SELF_* markers that every emitter
+                    # replaces with its own syntax (bind_self).
                     out.grants.append(Grant(sp, "Distributed Map",
-                                            ["states:StartExecution", "states:DescribeExecution"]))
+                                            ["states:StartExecution", "states:DescribeExecution"],
+                                            [SELF_STATE_MACHINE, SELF_EXECUTIONS]))
             if isinstance(state.get("ItemReader"), dict):
                 _resolve_reader(f"{sp}.ItemReader", state["ItemReader"], out)
             if isinstance(state.get("ResultWriter"), dict):

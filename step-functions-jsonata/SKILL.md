@@ -109,7 +109,7 @@ Only emit deployment scaffolding when the user asks. When they do, ask which IaC
 | CloudFormation | `scripts/deploy/emit_cloudformation.py` | `references/deployment/cloudformation.md` |
 | Plain AWS CLI | `scripts/deploy/emit_cli.py` | `references/deployment/aws-cli.md` |
 
-Each emitter takes the validated ASL path and a few config flags and writes the IaC file plus an execution-role IAM policy inferred from the Task `Resource` ARNs. Targets given as literals in `Arguments` (function ARN, table name, topic ARN, queue URL, S3 bucket and prefix, model ARN) are scoped to that resource; JSONata or `${Placeholder}` targets fall back to `"*"`.
+Each emitter takes the validated ASL path and a few config flags and writes the IaC file plus an execution-role IAM policy inferred from the Task `Resource` ARNs. Targets given as literals in `Arguments` (function ARN, table name, topic ARN, queue URL, S3 bucket and prefix, model ARN) are scoped to that resource; JSONata or `${Placeholder}` targets fall back to `"*"`. A Distributed Map's own child-execution permissions are scoped to the state machine's ARN, built from `--name`.
 
 If any permission cannot be inferred, the validator warns (`W_IAM_UNRESOLVED`, with the state path) and every emitter **refuses to write** (exit 2) rather than emitting a role that silently lacks it. Resolve it by writing the missing statements to a JSON file and passing `--extra-iam that.json`. Use `--allow-unresolved-iam` only when the user explicitly accepts a role that will lack those permissions, and say so in the handoff.
 

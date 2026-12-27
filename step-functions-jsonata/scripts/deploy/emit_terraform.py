@@ -111,6 +111,18 @@ def _find_placeholders(doc: dict) -> list[str]:
     return sorted(tokens)
 
 
+def _policy_hcl(policy: dict) -> str:
+    """The policy as an HCL object for jsonencode(). The inline policy is a
+    separate aws_iam_role_policy resource, so it can refer to the state
+    machine's ARN without a dependency cycle; the execution ARN pattern is
+    derived from it."""
+    text = json.dumps(policy, indent=2).replace("\n", "\n  ")
+    text = text.replace(json.dumps(_infer_iam.SELF_STATE_MACHINE), "aws_sfn_state_machine.this.arn")
+    text = text.replace(json.dumps(_infer_iam.SELF_EXECUTIONS),
+                        '"${replace(aws_sfn_state_machine.this.arn, ":stateMachine:", ":execution:")}:*"')
+    return _infer_iam.assert_bound(text)
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--asl", required=True)
@@ -141,7 +153,7 @@ def main(argv: list[str]) -> int:
           .replace("%TYPE%", args.type)
           .replace("%ASL_BASENAME%", asl_basename)
           .replace("%SUBSTITUTIONS%", subs)
-          .replace("%POLICY_JSON%", json.dumps(policy, indent=2).replace("\n", "\n  ")))
+          .replace("%POLICY_JSON%", _policy_hcl(policy)))
 
     out_path = os.path.join(args.outdir, "state_machine.tf")
     with open(out_path, "w") as f:

@@ -26,6 +26,7 @@ class FakeAws:
     def __init__(self, root: Path):
         self.root = root
         self.log = root / "calls.jsonl"
+        self.files_log = root / "files.jsonl"
         self.replies_file = root / "replies.json"
         self.replies: dict[str, dict] = {}
         exe = root / "aws"
@@ -35,6 +36,11 @@ class FakeAws:
             argv = sys.argv[1:]
             with open({str(self.log)!r}, "a") as f:
                 f.write(json.dumps(argv) + "\\n")
+            # Keep what file:// arguments held: callers often pass temp files.
+            for a in argv:
+                if a.startswith("file://"):
+                    with open({str(self.files_log)!r}, "a") as f:
+                        f.write(json.dumps([argv[:2], open(a[7:]).read()]) + "\\n")
             replies = json.load(open({str(self.replies_file)!r}))
             sub = argv[1] if len(argv) > 1 else ""
             r = replies.get(sub, replies.get("*", {{"stdout": "{{}}"}}))
@@ -54,6 +60,13 @@ class FakeAws:
 
     def save(self) -> None:
         self.replies_file.write_text(json.dumps(self.replies))
+
+    def file_args(self, sub: str) -> list[str]:
+        """Contents of the file:// arguments passed to `sub`, in call order."""
+        if not self.files_log.exists():
+            return []
+        rows = [json.loads(l) for l in self.files_log.read_text().splitlines() if l]
+        return [content for argv, content in rows if len(argv) > 1 and argv[1] == sub]
 
     def calls(self, sub: str | None = None) -> list[list[str]]:
         if not self.log.exists():

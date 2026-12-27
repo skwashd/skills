@@ -119,6 +119,10 @@ def main(argv: list[str]) -> int:
 
     # Build inline Statements list for Policies[0].Statement
     policy = _infer_iam.policy_for_emit(doc, args, include_logging=False, include_xray=False)
+    # Built from the fixed Name: a !Ref/GetAtt to the state machine from its
+    # own Policies would be circular.
+    _infer_iam.bind_self(policy, {k: {"Fn::Sub": v} for k, v in _infer_iam.self_arns(
+        "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:", args.name).items()})
     # JSON is valid YAML flow syntax, so each statement is written verbatim
     # (including any Condition from --extra-iam).
     statement_lines = [f"          - {json.dumps(s)}" for s in policy["Statement"]]
