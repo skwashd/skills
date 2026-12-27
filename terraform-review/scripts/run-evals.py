@@ -27,8 +27,8 @@ Flags:
   --skill PATH           Path to SKILL.md (required)
   --evals PATH           Path to evals.json (required)
   --output-dir DIR       Where to save results (default: eval-runs)
-  --model NAME           Model used to run evals (default: claude-sonnet-4-6)
-  --grader-model NAME    Model used to grade (default: claude-sonnet-4-6)
+  --model NAME           Model used to run evals (default: claude-sonnet-5-5)
+  --grader-model NAME    Model used to grade (default: claude-sonnet-5-5)
   --eval-ids 1,3         Only run these eval IDs (default: all)
   --threshold 0.80       Minimum pass rate before exit 1 (default: 0.80)
   --workers N            Parallel eval runs (default: 4)
@@ -43,7 +43,6 @@ Exit codes:
 import argparse
 import json
 import os
-import re
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
@@ -85,7 +84,8 @@ def run_eval(client, eval_def: dict, skill_dir: Path, skill_content: str, model:
 
     response = client.messages.create(
         model=model,
-        max_tokens=8192,
+        # Sonnet 5.5 thinks by default, and thinking counts toward max_tokens.
+        max_tokens=16000,
         system=skill_content,
         messages=[{"role": "user", "content": user_message}],
     )
@@ -96,6 +96,8 @@ def run_eval(client, eval_def: dict, skill_dir: Path, skill_content: str, model:
         "id": eval_def["id"],
         "name": eval_def["name"],
         "response": text,
+        # "max_tokens" or "refusal" here means the response was cut short or declined.
+        "stop_reason": response.stop_reason,
         "input_tokens": response.usage.input_tokens,
         "output_tokens": response.usage.output_tokens,
     }
@@ -107,15 +109,13 @@ def run_eval(client, eval_def: dict, skill_dir: Path, skill_content: str, model:
 
 GRADING_PROMPT = """You are grading a Claude response against a list of expectations.
 
-For each expectation, output a JSON object with these keys:
+For each expectation, add an object to "grades" with these keys:
   - "text": the expectation string verbatim
   - "verdict": one of "PASS", "FAIL", "PARTIAL"
   - "reason": a one-sentence justification
 
-Return a JSON array of these objects and nothing else. No prose, no markdown
-fences, no preamble. Be strict: PASS only if the response clearly satisfies
-the expectation; PARTIAL if it gestures at the right idea but misses detail;
-FAIL otherwise.
+Be strict: PASS only if the response clearly satisfies the expectation;
+PARTIAL if it gestures at the right idea but misses detail; FAIL otherwise.
 
 EXPECTATIONS:
 {expectations_json}
@@ -123,6 +123,27 @@ EXPECTATIONS:
 RESPONSE TO GRADE:
 {response}
 """
+
+GRADES_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "grades": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string"},
+                    "verdict": {"type": "string", "enum": ["PASS", "FAIL", "PARTIAL"]},
+                    "reason": {"type": "string"},
+                },
+                "required": ["text", "verdict", "reason"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["grades"],
+    "additionalProperties": False,
+}
 
 
 def grade_response(client, eval_def: dict, response_text: str, model: str) -> dict:
@@ -134,25 +155,19 @@ def grade_response(client, eval_def: dict, response_text: str, model: str) -> di
 
     completion = client.messages.create(
         model=model,
-        max_tokens=4096,
+        # Thinking counts toward max_tokens on Sonnet 5.5.
+        max_tokens=16000,
         messages=[{"role": "user", "content": prompt}],
+        output_config={"format": {"type": "json_schema", "schema": GRADES_SCHEMA}},
     )
 
     text = "\n".join(b.text for b in completion.content if hasattr(b, "text")).strip()
 
-    # Defensive: strip markdown fences if the grader added them despite instructions
-    text = re.sub(r"^```(?:json)?\s*\n", "", text)
-    text = re.sub(r"\n```\s*$", "", text)
+    # Structured output is only guaranteed complete on a normal stop (not max_tokens or refusal).
+    if completion.stop_reason != "end_turn":
+        return {"error": f"grader stopped with {completion.stop_reason}", "raw": text}
 
-    try:
-        grades = json.loads(text)
-    except json.JSONDecodeError as exc:
-        return {"error": f"could not parse grader output: {exc}", "raw": text}
-
-    if not isinstance(grades, list):
-        return {"error": "grader did not return a JSON array", "raw": text}
-
-    return {"grades": grades}
+    return {"grades": json.loads(text)["grades"]}
 
 
 # ---------------------------------------------------------------------------
@@ -203,8 +218,8 @@ def main() -> int:
     parser.add_argument("--skill", type=Path, required=True, help="Path to SKILL.md")
     parser.add_argument("--evals", type=Path, required=True, help="Path to evals.json")
     parser.add_argument("--output-dir", type=Path, default=Path("eval-runs"))
-    parser.add_argument("--model", default="claude-sonnet-4-6", help="Model for running evals")
-    parser.add_argument("--grader-model", default="claude-sonnet-4-6", help="Model for grading")
+    parser.add_argument("--model", default="claude-sonnet-5-5", help="Model for running evals")
+    parser.add_argument("--grader-model", default="claude-sonnet-5-5", help="Model for grading")
     parser.add_argument("--eval-ids", help="Comma-separated eval IDs to run (default: all)")
     parser.add_argument("--threshold", type=float, default=0.80, help="Min pass rate before exit 1")
     parser.add_argument("--workers", type=int, default=4)

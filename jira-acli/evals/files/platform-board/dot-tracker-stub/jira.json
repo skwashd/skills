@@ -1,0 +1,78 @@
+{
+  "site": "example.atlassian.net",
+  "email": "dev@example.com",
+  "me": "Sam Rivera",
+  "workflow": [
+    "To Do",
+    "In Progress",
+    "In Review",
+    "Done"
+  ],
+  "items": {
+    "PLAT-130": {
+      "issuetype": "Epic",
+      "summary": "Self-serve data export",
+      "status": "In Progress",
+      "assignee": "Sam Rivera",
+      "description": "Let account admins export their own data from the admin console."
+    },
+    "PLAT-131": {
+      "summary": "Rate-limit the export endpoint",
+      "status": "In Review",
+      "assignee": "Sam Rivera",
+      "parent": "PLAT-130",
+      "sprint": "Sprint 41",
+      "description": "The export endpoint has no rate limit. Add one per account.",
+      "acceptance_criteria": "1. A sixth export request from one account inside a minute returns HTTP 429.\n2. The 429 response carries a Retry-After header.\n3. Requests from other accounts are not affected."
+    },
+    "PLAT-132": {
+      "summary": "Log export requests to the audit trail",
+      "status": "In Review",
+      "assignee": "Sam Rivera",
+      "parent": "PLAT-130",
+      "sprint": "Sprint 41",
+      "description": "Record who exported what. Touches the same middleware as PLAT-131.",
+      "acceptance_criteria": "1. Each export request writes one audit record with the account ID and the row count.",
+      "comments": [
+        {
+          "author": "Priya Nair",
+          "body": "Reviewed alongside PLAT-131. One question on retention left open."
+        }
+      ]
+    },
+    "PLAT-135": {
+      "summary": "Show export progress in the admin console",
+      "status": "In Review",
+      "assignee": "Priya Nair",
+      "parent": "PLAT-130",
+      "sprint": "Sprint 41",
+      "description": "Progress bar while a large export runs.",
+      "acceptance_criteria": "1. The console shows percentage complete, updated at least every five seconds."
+    },
+    "PLAT-142": {
+      "summary": "Export orders as CSV from the admin console",
+      "status": "To Do",
+      "assignee": "Sam Rivera",
+      "parent": "PLAT-130",
+      "sprint": "Sprint 41",
+      "description": "Admins need to download the orders table as a CSV file.",
+      "acceptance_criteria": "1. The Orders page has an Export CSV button.\n2. The file has one row per order and a header row.\n3. Amounts are written in dollars with two decimal places."
+    },
+    "PLAT-143": {
+      "summary": "Export customers as CSV from the admin console",
+      "status": "To Do",
+      "assignee": null,
+      "parent": "PLAT-130",
+      "sprint": "Sprint 41",
+      "description": "Same as PLAT-142, for the customers table.",
+      "acceptance_criteria": "1. The Customers page has an Export CSV button."
+    },
+    "PLAT-120": {
+      "summary": "Add the export permission to the admin role",
+      "status": "Done",
+      "assignee": "Sam Rivera",
+      "parent": "PLAT-130",
+      "description": "Prerequisite for the export work."
+    }
+  }
+}

@@ -13,7 +13,7 @@ gh run list --workflow=<file> --limit 10 --json conclusion,headSha,createdAt
 - Same SHA green earlier, red now → environment. Proceed here.
 - First run of new code → probably a regression; go back to the main triage flow.
 
-Then pull the environment facts from the log of the failing run. The **"Set up job"** step header records the runner image name and version (e.g. `ubuntu-24.04`, `Image Version: 20260830.1.0`) and links to the image's included-software manifest. Compare it against the last green run — an image version bump between green and red is your prime suspect.
+Then pull the environment facts from the log of the failing run. The **"Set up job"** step header records the runner image name and version (e.g. `ubuntu-26.04`, `Image Version: 20260830.1.0`) and links to the image's included-software manifest. Compare it against the last green run — an image version bump between green and red is your prime suspect.
 
 ## Playbooks by Symptom
 
@@ -42,7 +42,7 @@ Fix: delete what the job doesn't need at the start (the classic move is removing
 
 ### Architecture-Specific Failures (arm64 Runners)
 
-Jobs on `ubuntu-24.04-arm` (or arm64 self-hosted) fail where x86 passes: binary downloads hardcoded to amd64, Docker images without arm64 manifests, native Python/Node modules without prebuilt arm wheels.
+Jobs on `ubuntu-26.04-arm` (or arm64 self-hosted) fail where x86 passes: binary downloads hardcoded to amd64, Docker images without arm64 manifests, native Python/Node modules without prebuilt arm wheels.
 
 Fix: make architecture explicit — detect `$(uname -m)` in download steps, verify base images are multi-arch, and for native deps either use versions with arm64 wheels or build them. Don't silently move the job back to x86 without flagging the cost trade-off the arm runner was chosen for.
 

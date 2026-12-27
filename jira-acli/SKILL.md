@@ -1,6 +1,6 @@
 ---
 name: jira-acli
-description: Read, create and update Jira work items using the Atlassian CLI (acli). Use this skill whenever the user mentions Jira, acli, an epic, a story, a ticket, a work item, an issue key, a backlog, or acceptance criteria — including when they ask to pull a ticket in, break an epic into stories, push stories to Jira, check what a ticket says, or start work from a ticket. Use it even when they do not name Jira explicitly, if the request involves work items that live in a tracker. Do not fall back to guessing acli syntax or calling the Jira REST API directly without first following the discovery steps here.
+description: Read, create and update Jira work items using the Atlassian CLI (acli). Use this skill whenever the user mentions Jira, acli, an epic, a story, a ticket, a work item, an issue key, a backlog, or acceptance criteria — including when they ask to pull a ticket in, break an epic into stories, push stories to Jira, check what a ticket says, or start work from a ticket. Use it even when they do not name Jira explicitly, if the request involves work items that live in a tracker and the project is configured for Jira.
 allowed-tools: Read Write Edit Glob Grep WebFetch Bash(acli *) Bash(jq *) Bash(curl *)
 license: MIT
 compatibility: >
@@ -10,7 +10,7 @@ compatibility: >
   richer `createmeta` route additionally needs a Jira API token.
 metadata:
   author: skwashd
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # Jira via acli
@@ -43,9 +43,9 @@ acli jira auth status
 If authentication has expired, stop and tell the user to run `acli jira auth login --web`.
 Do not attempt to authenticate on their behalf and do not handle their credentials.
 
-Since March 2026 acli requires site admins to re-authorise it per connected site, because
-of new OAuth scopes. If auth fails on a setup that previously worked, this is the likely
-cause — say so rather than assuming the login is simply stale.
+acli needs a site admin to authorise it for each connected site. If auth fails for a site
+that has not been authorised since its OAuth scopes changed, say so rather than assuming
+the login is simply stale.
 
 Then confirm the command surface, because `acli` changes and flags get added:
 
@@ -113,20 +113,15 @@ acli jira workitem search --jql "project = <PROJECT> ORDER BY created DESC" \
   --fields "*all" --limit 5 --json
 ```
 
-**b. Generate the creation template — as confirmation, not discovery.**
+**b. Generate the creation template for the project.**
 
 ```bash
-acli jira workitem create --generate-json
+acli jira workitem create --generate-json --project <PROJECT>
 ```
 
-This prints a **static example** of the JSON structure. There is no evidence it accepts
-`--project` or that it reflects a specific project's custom fields — the sibling
-`create-bulk` command documents the same flag as "prints an example JSON structure", and
-the only person known to have run it still had to supply his `customfield_NNNNN` by hand.
-Use it to confirm the top-level key names, not to discover fields.
-
-If you do run it with `--project` and the output *is* project-specific, that is new
-information — tell the user, because it would be a better discovery route than (a).
+The template is specific to the project, so generate it once per session for each project
+you create work items in. Use it to confirm the top-level key names a create expects;
+step (a) still gives the exact value shape of each custom field, from a real item.
 
 **c. Jira REST, when acli is not enough.** `GET /rest/api/3/field` returns every field
 with its name and type; `GET /rest/api/3/issue/createmeta` returns what a specific project
@@ -194,8 +189,8 @@ Two things to be careful about:
 - **Top-level key names do not mirror the CLI flags.** Community examples use `projectKey`
   rather than `project`, and the documented `create-bulk` CSV columns are `projectKey` and
   `issueType` rather than `project` and `type`. Atlassian does not publish the JSON schema.
-  **Run `--generate-json` once per project and take the key names from its output** rather
-  than from this table.
+  **Run `--generate-json --project <PROJECT>` once per session for each project and take the
+  key names from its output** rather than from this table.
 - **Value shape depends on field type**, because values pass straight through to the REST
   API:
 
@@ -357,7 +352,7 @@ check that the file contains only the JSON document with no surrounding markdown
 5. Create the remainder.
 6. Verify the batch with JQL (step 4).
 
-Step 4 onwards can use `acli jira workitem create-bulk`, which takes a CSV or a JSON file
+Step 5 can use `acli jira workitem create-bulk`, which takes a CSV or a JSON file
 of several items. Note it does not change the discipline above: create and verify **one**
 item first, then bulk-create the rest. A bulk create that silently drops a custom field
 across twenty items is exactly the failure this skill exists to prevent, and `create-bulk`
@@ -412,10 +407,18 @@ names available depend on the project's workflow, so if the given name is reject
 the item back (`workitem view --json`) to see its current status and infer the workflow
 from there rather than guessing at names.
 
+**Transition without asking when the move is clearly called for.** That covers an item
+the user asked you to work on that is still in the backlog or to-do (move it to in
+progress), an item whose work is finished and verified (move it to done), and any item
+where the user named both the item and the status. Asking about what the user has
+already made obvious is friction, not safety. Make the transition, read it back, and say
+what you moved.
+
 `transition` accepts `--key` with a comma-separated list, and `--jql`/`--filter` to
-target many items at once — the same wide-blast-radius shape as `edit`. Confirm before
-transitioning anything beyond the single item just being closed, and never pass `-y/--yes`
-on a bulk transition the user has not explicitly approved.
+target many items at once — the same wide-blast-radius shape as `edit`. Confirm before a
+transition driven by JQL or a filter, or one that touches items the user has not put in
+scope, and never pass `-y/--yes` on a bulk transition the user has not explicitly
+approved.
 
 **Read the status back afterwards.** A transition can be rejected by the workflow (for
 example, a required field is empty, or the status doesn't exist on this item's board) and
@@ -430,7 +433,9 @@ acli jira workitem view <KEY> --json --fields status
 These change other people's view of the board and are not obviously reversible:
 
 - Deleting or archiving any work item (`workitem delete`, `workitem archive`)
-- Transitioning status (`workitem transition`), particularly in bulk or via JQL
+- Transitioning items the user has not put in scope, or any transition driven by JQL or
+  a filter. An in-scope item whose next status is clear needs no confirmation — see
+  "Transitioning a work item" above
 - Bulk edits across multiple keys — note `edit` accepts `--key` with a comma-separated
   list, and `--jql`/`--filter` to target many items at once, so an ordinary-looking edit
   can have a very wide blast radius

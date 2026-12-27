@@ -182,3 +182,6 @@ cloudflare*
 # Ignore personal skills that shouldn't be committed
 .private
 private*
+
+# Claude keeps adding synced/ with the built in skills here
+synced

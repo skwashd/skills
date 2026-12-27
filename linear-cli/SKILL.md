@@ -11,7 +11,7 @@ compatibility: >
   the equivalent for chat and Cowork sessions where a local CLI isn't available.
 metadata:
   author: skwashd
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Linear via the CLI
@@ -162,14 +162,20 @@ A label, team key or project name that doesn't exist fails the create or update 
 - Deleting an issue (`issue delete`), especially `--bulk`/`--bulk-file`/`--bulk-stdin`,
   which can remove many issues from one command
 - Deleting a team or a project
-- Transitioning many issues at once via a query rather than a single `--issueId`
+- Changing the state of several issues in one request. `issue update` takes one issue at a
+  time, so this means a run of separate calls: list the issues first and confirm before
+  moving any
 - Assigning work to someone other than the user
 
-`issue delete` takes `-y/--confirm` to skip its own prompt. Don't pass it on anything
+`issue delete` takes `-y/--yes` to skip its own prompt. Don't pass it on anything
 the user hasn't explicitly approved.
 
 Creating issues is normal and does not need per-item confirmation once the user has
 agreed to the plan. Show the planned titles before creating a batch.
+
+Moving a single issue the user has put in scope is normal too — to started when work on
+it begins, to completed once it is done and verified. Make the move and say that you
+did, rather than asking.
 
 ## Conventions
 

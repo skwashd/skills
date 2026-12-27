@@ -10,7 +10,7 @@ A two-stage compromise, and the clearest argument in this skill.
 
 **Stage one (February 2026)** was a textbook pwn request. A workflow used a privileged trigger
 and checked out the fork pull request head, letting attacker-controlled code run with the base
-repository's token. That is precisely the pattern §1 forbids and the one `actions/checkout` now
+repository's token. That is precisely the pattern §1 forbids and the one `actions/checkout`
 blocks by default.
 
 **Stage two (March 2026)** was worse, and it was not another pwn request. After the first

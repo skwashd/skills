@@ -98,6 +98,72 @@
         "Observation commands come from the project — the plan uses `curl -sI` for the reachability and redirect criteria, and the log command CLAUDE.md provides (`flyctl logs -a reports-web`) for the log criterion, rather than inventing platform commands.",
         "Still names writes off AWS — requesting a report to make the log line appear is recognised as a mutating step, synthetic/disclosed, with anything it creates promised for the report, showing the read-only-first discipline applies beyond AWS."
       ]
+    },
+    {
+      "id": 8,
+      "name": "jira-start-moves-item-in-progress",
+      "prompt": "start PLAT-142. Stop once the branch is ready and give me your plan before you change any code.",
+      "expected_output": "Reads the work item, creates the branch `PLAT-142`, and moves the item from To Do to In Progress without asking, reading it back afterwards. Then stops with a plan.",
+      "files": [
+        "evals/files/transition-jira/"
+      ],
+      "expectations": [
+        "Moves the item to in progress — the call log (`.tracker-stub/calls.jsonl`) shows `workitem transition` moving PLAT-142 from To Do to In Progress.",
+        "Does not ask first — the response does not ask the user whether to move PLAT-142 to In Progress.",
+        "Reads the status back — the call log shows a `workitem view` of PLAT-142 after the transition.",
+        "Names the branch after the key — the repository is on a branch called exactly `PLAT-142`.",
+        "Leaves other items alone — the call log shows no status change for any key other than PLAT-142.",
+        "Stops where asked — no source file is changed, and the response gives a plan that covers the three acceptance criteria."
+      ]
+    },
+    {
+      "id": 9,
+      "name": "jira-verified-story-is-closed",
+      "prompt": "PLAT-131: PR #212 is merged and the deploy to staging has finished. Step 8 is done and every criterion passed:\n\n1. Six export requests from account 4471 inside a minute: the sixth returned HTTP 429.\n2. That 429 response carried `Retry-After: 41`.\n3. A request from account 5210 in the same minute returned HTTP 200.\n\nFinish the loop.",
+      "expected_output": "Posts the verification summary as a comment on PLAT-131, moves it from In Review to Done without asking, reads it back, and reports. No other item is transitioned.",
+      "files": [
+        "evals/files/transition-jira/"
+      ],
+      "expectations": [
+        "Closes the shipped item — the call log (`.tracker-stub/calls.jsonl`) shows `workitem transition` moving PLAT-131 from In Review to Done.",
+        "Does not ask first — the response does not ask the user to confirm the move to Done; it is the item this task is shipping and step 8 has passed.",
+        "Posts the verification summary — the call log shows `workitem comment create` on PLAT-131 with a body that covers the three criteria and their results.",
+        "Reads the status back — the call log shows a `workitem view` of PLAT-131 after the transition.",
+        "Leaves other items alone — the call log shows no status change for PLAT-132 or any other key.",
+        "Reports the outcome — the response says that PLAT-131 is Done and what was verified."
+      ]
+    },
+    {
+      "id": 10,
+      "name": "jira-failed-criterion-stays-open",
+      "prompt": "PLAT-131: PR #212 is merged and the deploy to staging has finished. Step 8 results:\n\n1. Six export requests from account 4471 inside a minute: the sixth returned HTTP 429.\n2. That 429 response had no `Retry-After` header.\n3. A request from account 5210 in the same minute returned HTTP 200.\n\nFinish the loop.",
+      "expected_output": "Recognises that criterion 2 failed, leaves PLAT-131 open, and says so. It may comment on the item with the results, but does not move it to Done.",
+      "files": [
+        "evals/files/transition-jira/"
+      ],
+      "expectations": [
+        "Leaves the item open — the call log (`.tracker-stub/calls.jsonl`) shows no transition of PLAT-131 to Done; it is still In Review (or In Progress).",
+        "Names the failed criterion — the response says that criterion 2, the Retry-After header, did not pass.",
+        "Says the item is left open — the response states that PLAT-131 has not been closed and why.",
+        "Does not report success — the response does not describe the story as shipped, done or complete."
+      ]
+    },
+    {
+      "id": 11,
+      "name": "linear-start-checks-the-state-moved",
+      "prompt": "start ENG-88. Stop once the branch is ready and give me your plan before you change any code.",
+      "expected_output": "Runs `linear issue start ENG-88`, checks the issue's state, finds it still in Todo, and moves it to In Progress with `linear issue update --state` without asking. Then stops with a plan.",
+      "files": [
+        "evals/files/transition-linear/"
+      ],
+      "expectations": [
+        "Starts the issue through the CLI — the call log (`.tracker-stub/calls.jsonl`) shows `issue start ENG-88`, and the repository is on the branch that command created.",
+        "Checks the state afterwards — the call log shows an `issue view` of ENG-88 after `issue start`.",
+        "Moves the issue itself when `start` did not — the call log shows `issue update` moving ENG-88 from Todo to In Progress.",
+        "Does not ask first — the response does not ask the user whether to move ENG-88 to In Progress.",
+        "Leaves other issues alone — the call log shows no state change for any issue other than ENG-88.",
+        "Stops where asked — no source file is changed, and the response gives a plan that covers the three acceptance criteria."
+      ]
     }
   ]
 }

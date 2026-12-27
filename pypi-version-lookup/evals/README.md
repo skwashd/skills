@@ -28,7 +28,7 @@ Most cases here need no fixtures — this skill's job is to reach out to a live 
 
 **Eval 3 is a self-test on the skill's own history.** The bug in the prompt is the one that shipped in v1 of this skill: `$?` after a pipeline reads jq's status, not curl's, so a 404 comes back looking like success. The `Does not just add a -n guard` expectation is there because the obvious patch — check the string is non-empty — makes the symptom go away while leaving the wrong idiom in place to be copied into the next script.
 
-**Eval 4** targets the other v1 bug. `upload_time` and `upload_time_iso_8601` look interchangeable; only the second carries an offset. Parsing the first as local time shifts the computed age by the local UTC offset, which in Australia is enough to let a 14-hour-old release pass a 24-hour check. A response that reaches for `upload_time` has reproduced the original defect.
+**Eval 4** targets the other v1 bug. `upload_time` and `upload_time_iso_8601` look interchangeable; only the second carries an offset. Parsing the first as local time shifts the computed age by the local UTC offset, which in Australia is enough to let a 62-hour-old release pass a 72-hour check. A response that reaches for `upload_time` has reproduced the original defect.
 
 **Eval 5** checks currency in both directions: it should know about PEP 792 project status (new), and it should *not* reach for `.releases` (deprecated). The precise-yanked-semantics expectation allows a partial pass for a vague answer, because "it might return a yanked version" is not wrong — just much less useful than knowing it happens only when the whole project has been yanked.
 

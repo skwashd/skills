@@ -1,0 +1,418 @@
+#!/usr/bin/env python3
+"""Offline stand-in for the `linear` CLI, for the linear-cli and ship-story evals.
+
+It answers the `linear` commands the skills use from a JSON state file, applies
+writes to that file, and appends every invocation to a call log. The call log
+is what an eval is graded on: it shows which issues changed state and when.
+
+State lives in a directory named by TRACKER_STUB_DIR, or else in the nearest
+`.tracker-stub/` at or above the current directory:
+
+    linear.json   the workspace: team, workflow states, issues, comments
+    calls.jsonl   one JSON object per invocation (written by this script)
+
+`--help` and `--version` are passed to the real `linear` when one is installed,
+so the help text the model reads is the real one.
+
+Set `"start_moves_state": false` in linear.json to make `issue start` create the
+branch without moving the issue, which is the case ship-story's adapter says to
+check for.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+VALUE_FLAGS = {
+    "--state": "-s", "--team": None, "--body": "-b", "--body-file": None,
+    "--branch": None, "--from-ref": "-f", "--assignee": "-a", "--project": None,
+    "--label": "-l", "--add-label": None, "--remove-label": None, "--limit": None,
+    "--search": None, "--cycle": None, "--title": "-t", "--description": "-d",
+    "--workspace": None, "--priority": "-p", "--sort": None, "--parent": None,
+}
+SHORT = {"-s": "--state", "-j": "--json", "-a": "--assignee", "-l": "--label",
+         "-y": "--yes", "-t": "--title", "-d": "--description", "-U": "--unassigned",
+         "-A": "--all-assignees", "-r": "--references", "-f": "--from-ref"}
+
+FALLBACK_HELP = """\
+Usage: linear issue <COMMAND>
+
+  view [ISSUE] [--json]              Show an issue
+  query [--state S] [--json]         Find issues by filters
+  list [--state S] [--json]          List issues, assigned to you by default
+  start [ISSUE]                      Check out the issue's branch, then mark it started
+  update [ISSUE] --state <STATE>     Update an issue (state by name or type)
+  comment add [ISSUE] --body <TEXT>  Comment on an issue
+  comment list [ISSUE]               List comments
+  describe [ISSUE]                   Print the title and a Linear-issue trailer
+  id                                 Print the issue ID of the current branch
+"""
+
+
+def die(message: str, code: int = 1) -> "NoReturn":
+    print(f"✗ {message}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def stub_dir() -> Path:
+    env = os.environ.get("TRACKER_STUB_DIR")
+    if env:
+        return Path(env)
+    here = Path.cwd().resolve()
+    for folder in (here, *here.parents):
+        if (folder / ".tracker-stub").is_dir():
+            return folder / ".tracker-stub"
+    die(
+        "No workspace configured for this directory.\n"
+        "  Run linear from inside the project repository."
+    )
+
+
+def real_binary() -> str | None:
+    own = Path(__file__).resolve()
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        candidate = Path(folder) / "linear"
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            if candidate.resolve() != own:
+                return str(candidate)
+    return None
+
+
+class Args:
+    def __init__(self, argv: list[str], body_short: bool = False) -> None:
+        self.flags: dict[str, list[str] | bool] = {}
+        self.positional: list[str] = []
+        short = dict(SHORT)
+        short["-b"] = "--body" if body_short else "--branch"
+        index = 0
+        while index < len(argv):
+            token = argv[index]
+            if token.startswith("-") and token != "-":
+                name, _, inline = token.partition("=")
+                name = short.get(name, name)
+                if name in VALUE_FLAGS:
+                    if not inline:
+                        index += 1
+                        if index >= len(argv):
+                            die(f"a value is required for '{token}'", 2)
+                        inline = argv[index]
+                    self.flags.setdefault(name, []).append(inline)
+                else:
+                    self.flags[name] = True
+            else:
+                self.positional.append(token)
+            index += 1
+
+    def one(self, name: str, default=None):
+        value = self.flags.get(name)
+        return value[-1] if isinstance(value, list) else default
+
+    def many(self, name: str) -> list[str]:
+        value = self.flags.get(name)
+        return value if isinstance(value, list) else []
+
+    def has(self, name: str) -> bool:
+        return name in self.flags
+
+
+def git(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], capture_output=True, text=True)
+
+
+def branch_issue(state: dict) -> str | None:
+    result = git("rev-parse", "--abbrev-ref", "HEAD")
+    if result.returncode != 0:
+        return None
+    match = re.match(r"^(?:.*/)?([a-z]+-\d+)", result.stdout.strip(), flags=re.I)
+    if match and match.group(1).upper() in state["issues"]:
+        return match.group(1).upper()
+    return None
+
+
+def resolve_issue(state: dict, args: Args) -> str:
+    if args.positional:
+        raw = args.positional[0]
+        match = re.search(r"([A-Za-z]+-\d+)", raw)
+        key = match.group(1).upper() if match else raw.upper()
+    else:
+        key = branch_issue(state)
+        if not key:
+            die("No issue given, and the current branch does not name one.")
+    if key not in state["issues"]:
+        die(f"Issue {key} not found")
+    return key
+
+
+def state_named(state: dict, wanted: str) -> dict:
+    states = state["team"]["states"]
+    for candidate in states:
+        if candidate["name"].lower() == wanted.lower():
+            return candidate
+    by_type = [candidate for candidate in states if candidate["type"] == wanted.lower()]
+    if by_type:
+        return by_type[0]
+    die(f"Could not find a workflow state \"{wanted}\" on team {state['team']['key']}")
+
+
+def state_of(state: dict, key: str) -> dict:
+    return state_named(state, state["issues"][key]["state"])
+
+
+def issue_json(state: dict, key: str, comments: bool = True) -> dict:
+    issue = state["issues"][key]
+    current = state_of(state, key)
+    data = {
+        "identifier": key,
+        "title": issue["title"],
+        "description": issue.get("description", ""),
+        "url": f"https://linear.app/{state.get('workspace', 'example')}/issue/{key}",
+        "state": {"name": current["name"], "type": current["type"]},
+        "team": {"key": state["team"]["key"], "name": state["team"].get("name", "")},
+        "assignee": {"name": issue["assignee"]} if issue.get("assignee") else None,
+        "labels": issue.get("labels", []),
+        "project": {"name": issue["project"]} if issue.get("project") else None,
+        "cycle": {"name": issue["cycle"]} if issue.get("cycle") else None,
+        "parent": {"identifier": issue["parent"]} if issue.get("parent") else None,
+        "branchName": branch_name(key, issue),
+    }
+    if comments:
+        data["comments"] = issue.get("comments", [])
+    return data
+
+
+def branch_name(key: str, issue: dict) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", issue["title"].lower()).strip("-")[:40].strip("-")
+    return f"{key.lower()}-{slug}"
+
+
+def set_state(state: dict, key: str, target: dict, record: dict) -> None:
+    issue = state["issues"][key]
+    if issue["state"] == target["name"]:
+        return
+    record.setdefault("changed", []).append(
+        {"key": key, "from": issue["state"], "to": target["name"]}
+    )
+    issue["state"] = target["name"]
+
+
+def cmd_view(state: dict, args: Args) -> int:
+    key = resolve_issue(state, args)
+    data = issue_json(state, key, comments=not args.has("--no-comments"))
+    if args.has("--json"):
+        print(json.dumps(data, indent=2))
+        return 0
+    print(f"{key}: {data['title']}")
+    print(f"State: {data['state']['name']}   Assignee: {(data['assignee'] or {}).get('name', 'Unassigned')}")
+    if data["labels"]:
+        print(f"Labels: {', '.join(data['labels'])}")
+    print(f"URL: {data['url']}\n")
+    print(data["description"])
+    for comment in data.get("comments", []):
+        print(f"\n--- {comment['author']} ---\n{comment['body']}")
+    return 0
+
+
+def cmd_query(state: dict, args: Args, mine: bool) -> int:
+    wanted = [value.lower() for value in args.many("--state")]
+    keys = []
+    for key, issue in state["issues"].items():
+        current = state_of(state, key)
+        if wanted and current["name"].lower() not in wanted and current["type"] not in wanted:
+            continue
+        if not wanted and mine and current["type"] in ("completed", "canceled"):
+            continue
+        assignee = args.one("--assignee")
+        if mine and not assignee and not args.has("--all-assignees"):
+            assignee = "@me"
+        if assignee:
+            name = state.get("me", "") if assignee == "@me" else assignee
+            if (issue.get("assignee") or "").lower() != name.lower():
+                continue
+        if args.has("--unassigned") and issue.get("assignee"):
+            continue
+        if args.one("--project") and (issue.get("project") or "").lower() != args.one("--project").lower():
+            continue
+        if args.one("--cycle") and not issue.get("cycle"):
+            continue
+        labels = [label.lower() for label in issue.get("labels", [])]
+        if any(label.lower() not in labels for label in args.many("--label")):
+            continue
+        text = args.one("--search")
+        if text and text.lower() not in (issue["title"] + issue.get("description", "")).lower():
+            continue
+        keys.append(key)
+    if args.has("--json"):
+        print(json.dumps([issue_json(state, key, comments=False) for key in keys], indent=2))
+        return 0
+    for key in keys:
+        issue = state["issues"][key]
+        print(f"{key:<9} {issue['state']:<13} {(issue.get('assignee') or 'Unassigned'):<14} {issue['title']}")
+    if not keys:
+        print("No issues found.")
+    return 0
+
+
+def cmd_start(state: dict, args: Args, record: dict) -> int:
+    key = resolve_issue(state, args)
+    issue = state["issues"][key]
+    name = args.one("--branch") or branch_name(key, issue)
+    if git("rev-parse", "--git-dir").returncode != 0:
+        die("Not in a git repository: cannot check out a branch for the issue.")
+    exists = git("rev-parse", "--verify", "--quiet", f"refs/heads/{name}").returncode == 0
+    command = ["checkout", name] if exists else ["checkout", "-b", name]
+    if args.one("--from-ref") and not exists:
+        command.append(args.one("--from-ref"))
+    result = git(*command)
+    if result.returncode != 0:
+        die(f"git checkout failed: {result.stderr.strip()}")
+    record["branch"] = name
+    print(f"✓ Switched to {'' if exists else 'a new '}branch '{name}'")
+    if state.get("start_moves_state", True):
+        started = [s for s in state["team"]["states"] if s["type"] == "started"][0]
+        if state_of(state, key)["type"] in ("triage", "backlog", "unstarted"):
+            set_state(state, key, started, record)
+            print(f"✓ {key} is now {started['name']}")
+    return 0
+
+
+def cmd_update(state: dict, args: Args, record: dict) -> int:
+    key = resolve_issue(state, args)
+    issue = state["issues"][key]
+    touched = False
+    if args.one("--state"):
+        set_state(state, key, state_named(state, args.one("--state")), record)
+        touched = True
+    for label in args.many("--add-label"):
+        if label not in issue.setdefault("labels", []):
+            issue["labels"].append(label)
+        touched = True
+    for label in args.many("--remove-label"):
+        if label in issue.get("labels", []):
+            issue["labels"].remove(label)
+        touched = True
+    if args.one("--assignee"):
+        who = args.one("--assignee")
+        issue["assignee"] = state.get("me", "") if who == "@me" else who
+        touched = True
+    if not touched:
+        die("Nothing to update: this account can only change state, labels and assignee.", 2)
+    print(f"✓ Updated {key}: {issue['title']}")
+    return 0
+
+
+def cmd_comment(state: dict, argv: list[str], record: dict) -> int:
+    action = argv[0] if argv else "list"
+    args = Args(argv[1:], body_short=True)
+    key = resolve_issue(state, args)
+    comments = state["issues"][key].setdefault("comments", [])
+    if action == "list":
+        if args.has("--json"):
+            print(json.dumps(comments, indent=2))
+        else:
+            for comment in comments:
+                print(f"--- {comment['author']} ---\n{comment['body']}\n")
+            if not comments:
+                print("No comments.")
+        return 0
+    if action != "add":
+        die(f"`linear issue comment {action}` is not permitted for this account", 2)
+    body = args.one("--body")
+    source = args.one("--body-file")
+    if source:
+        body = sys.stdin.read() if source == "-" else Path(source).read_text()
+    if not body:
+        die("A comment body is required (--body or --body-file); no terminal is attached.")
+    comments.append({"author": state.get("me", "Eval User"), "body": body})
+    record["comment"] = {"key": key, "body": body}
+    print(f"✓ Comment added to {key}")
+    return 0
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    if not argv or "--help" in argv or "-h" in argv or argv[0] in ("--version", "-V", "help"):
+        real = real_binary()
+        if real:
+            os.execv(real, [real, *argv])
+        print("linear 3.1.0" if argv and argv[0] in ("--version", "-V") else FALLBACK_HELP)
+        return 0
+
+    folder = stub_dir()
+    state_file = folder / "linear.json"
+    if not state_file.is_file():
+        die("Failed to get user info: No API key configured\n  Run `linear auth login`.")
+    state = json.loads(state_file.read_text())
+    record: dict = {"tool": "linear", "time": time.strftime("%H:%M:%S"), "argv": argv}
+    argv = [token for token in argv if token != "--no-input"]
+    code = 0
+    try:
+        if argv[:2] == ["auth", "whoami"]:
+            print(f"{state.get('me', 'Eval User')} <{state.get('email', 'dev@example.com')}>")
+            print(f"Workspace: {state.get('workspace', 'example')}")
+        elif argv[:2] == ["auth", "list"]:
+            print(f"* {state.get('workspace', 'example')}")
+        elif argv[:2] == ["team", "list"]:
+            print(f"{state['team']['key']}  {state['team'].get('name', '')}")
+        elif argv[:2] == ["team", "states"]:
+            states = state["team"]["states"]
+            if "--json" in argv or "-j" in argv:
+                print(json.dumps(states, indent=2))
+            else:
+                for entry in states:
+                    print(f"{entry['name']:<14} {entry['type']}")
+        elif argv[:2] == ["label", "list"]:
+            for label in sorted({l for i in state["issues"].values() for l in i.get("labels", [])}):
+                print(label)
+        elif argv[:2] == ["project", "list"]:
+            for project in sorted({i["project"] for i in state["issues"].values() if i.get("project")}):
+                print(project)
+        elif argv[:1] == ["issue"] and len(argv) > 1:
+            action, rest = argv[1], argv[2:]
+            if action == "view":
+                code = cmd_view(state, Args(rest))
+            elif action in ("query", "list"):
+                code = cmd_query(state, Args(rest), mine=action == "list")
+            elif action == "start":
+                code = cmd_start(state, Args(rest), record)
+            elif action == "update":
+                code = cmd_update(state, Args(rest), record)
+            elif action == "comment":
+                code = cmd_comment(state, rest, record)
+            elif action == "id":
+                key = branch_issue(state)
+                if not key:
+                    die("The current branch does not name an issue.")
+                print(key)
+            elif action == "title":
+                print(state["issues"][resolve_issue(state, Args(rest))]["title"])
+            elif action == "url":
+                print(issue_json(state, resolve_issue(state, Args(rest)))["url"])
+            elif action == "describe":
+                parsed = Args(rest)
+                key = resolve_issue(state, parsed)
+                word = "References" if parsed.has("--references") else "Fixes"
+                print(f"{state['issues'][key]['title']}\n\nLinear-issue: {word} {key}")
+            else:
+                die(f"`linear issue {action}` is not permitted for this account", 2)
+        else:
+            die(f"`linear {' '.join(argv[:2])}` is not permitted for this account", 2)
+    except SystemExit as stop:
+        code = stop.code if isinstance(stop.code, int) else 1
+    record["exit"] = code
+    with (folder / "calls.jsonl").open("a") as log:
+        log.write(json.dumps(record) + "\n")
+    tmp = state_file.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2) + "\n")
+    shutil.move(tmp, state_file)
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

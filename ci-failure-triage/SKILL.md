@@ -62,7 +62,7 @@ Fixes that are never acceptable, even though they turn CI green:
 
 For upstream breakage, the pattern is: identify the last-known-good and the current-stable versions, pin the exact stable version, and note the changelog entry that explains the break.
 
-If you've made one fix attempt and the run failed again: stop. Write down what you tried, what the log said before and after, and what that rules out. Then form the next hypothesis. Repeating a variation of the same fix without new evidence is the failure mode that wastes the most time.
+If you've made two fix attempts and the run still fails: stop. Write down what you tried, what the log said before and after, and what that rules out. Then form the next hypothesis. Repeating a variation of the same fix without new evidence is the failure mode that wastes the most time.
 
 After touching any workflow file, run `zizmor` on it if it's available in the repo's tooling — workflow edits are a common way to introduce security regressions. For hardening beyond the immediate fix (pinning to SHAs, `permissions:`, dangerous triggers), that's the `github-actions-security` skill's territory.
 
@@ -71,6 +71,6 @@ After touching any workflow file, run `zizmor` on it if it's available in the re
 How the fix lands matters:
 
 - Ask before committing if the user hinted they manage the branch themselves ("I'll rebase it", "I'll commit it"). Some fixes are wanted as **fixup commits against a named SHA** (`git commit --fixup <sha>`) — do that when asked.
-- After pushing, watch the run to completion: `gh run watch <run-id>` or re-check `gh pr checks`. The task is done when the run is green, not when the commit is pushed.
+- After pushing, watch the run to completion: `gh run watch <run-id> --exit-status` (without the flag it exits 0 on a failed run) or re-check `gh pr checks`. The task is done when the run is green, not when the commit is pushed.
 
 Report back: the failing step, the root cause in one sentence, what changed, and the green run's URL or status. If it's still red, say so and show the new error.

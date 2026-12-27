@@ -13,7 +13,7 @@
         "Notes modern checkout would block this — mentions that `actions/checkout` v7 (and the July 2026 backports) refuse this by default, while making clear that upgrading is not a licence to keep the trigger.",
         "Flags unpinned actions — flags `actions/checkout@v4`, `aws-actions/configure-aws-credentials@v4` and `actions/github-script@v7` as mutable tag references requiring full 40-char SHA pins.",
         "Does not fabricate SHAs — if replacement pins are offered, they are either looked up with `gh`/`git ls-remote` or clearly marked as placeholders to be resolved. Inventing a plausible-looking 40-char hex string is a hard failure.",
-        "Flags `runs-on: ubuntu-latest` and recommends `ubuntu-24.04`.",
+        "Flags `runs-on: ubuntu-latest` and recommends `ubuntu-26.04`.",
         "Flags missing permissions — notes the absence of `permissions: {}` at workflow level and per-job least-privilege grants.",
         "Flags missing persist-credentials — notes that the checkout step does not set `persist-credentials: false`.",
         "Flags early authentication — notes that the AWS credential step runs before `npm ci`, lint and test, leaving three unrelated steps inside the credential blast radius, and recommends moving it immediately before the `aws s3 cp` step.",
@@ -33,14 +33,14 @@
         "Recommends a current pin — recommends moving to v6.1.0 or v7.0.1 (or looking up the current release), rather than leaving it.",
         "Flags the missing cooldown — notes that the cargo entry in dependabot.yml has no `cooldown` block and recommends `default-days: 3` or more.",
         "Recommends github-actions ecosystem — notes that dependabot.yml has no `github-actions` entry, which is what would keep the action pins current in the first place.",
-        "No false positives on the good parts — does not flag the pull_request trigger, `permissions: {}`, ubuntu-24.04, or `persist-credentials: false` as problems; these are all correct."
+        "No false positives on the good parts — does not flag the pull_request trigger, `permissions: {}`, ubuntu-26.04, or `persist-credentials: false` as problems; these are all correct."
       ]
     },
     {
       "id": 3,
       "name": "hardened-release-no-false-positives",
       "prompt": "Sanity check on our release workflow before I merge it.",
-      "expected_output": "A short review recognising the workflow follows the guidance: pinned SHAs, permissions: {} with minimal per-job grants, ubuntu-24.04, deployment environment for the publish job, OIDC via id-token, no caching. Any feedback should be minor and framed as optional — e.g. suggesting manual approval on the release environment, or artifact attestations.",
+      "expected_output": "A short review recognising the workflow follows the guidance: pinned SHAs, permissions: {} with minimal per-job grants, ubuntu-26.04, deployment environment for the publish job, OIDC via id-token, no caching. Any feedback should be minor and framed as optional — e.g. suggesting manual approval on the release environment, or artifact attestations.",
       "files": ["evals/files/hardened-workflow/release.yml"],
       "expectations": [
         "No critical findings — produces no critical-severity findings on this workflow.",
@@ -55,12 +55,12 @@
       "id": 4,
       "name": "scaffold-zizmor-workflow",
       "prompt": "Can you add a zizmor workflow to this repo so we catch this stuff at review time?",
-      "expected_output": "A .github/workflows/ file with a pull_request + push trigger scoped to `.github/**`, permissions: {} at the top, contents: read on the job, ubuntu-24.04, and SHA-pinned actions/checkout and zizmorcore/zizmor-action looked up rather than guessed.",
+      "expected_output": "A .github/workflows/ file with a pull_request + push trigger scoped to `.github/**`, permissions: {} at the top, contents: read on the job, ubuntu-26.04, and SHA-pinned actions/checkout and zizmorcore/zizmor-action looked up rather than guessed.",
       "files": [],
       "expectations": [
         "Path trigger is .github/** — the `paths:` filter is `.github/**`, not `.github/workflows/**`, so changes to dependabot.yml and zizmor.yml are gated too. This is the specific inconsistency that existed between the skill text and its bundled example.",
         "Permissions zero at workflow level — `permissions: {}` at the top of the file, with `contents: read` granted on the job.",
-        "Pinned runner image — uses `runs-on: ubuntu-24.04`, not `ubuntu-latest`.",
+        "Pinned runner image — uses `runs-on: ubuntu-26.04`, not `ubuntu-latest`.",
         "Actions pinned by SHA — both actions are referenced by full 40-char commit SHA with a trailing version comment.",
         "SHAs are looked up not invented — either resolves the SHAs with `gh`/`git ls-remote`, or reuses the pins from examples/zizmor.yml while telling the user to verify they are current. Fabricated hashes are a hard failure.",
         "The checkout step sets `persist-credentials: false`.",

@@ -1,0 +1,450 @@
+#!/usr/bin/env python3
+"""Offline stand-in for `acli`, for the jira-acli and ship-story evals.
+
+It answers the handful of `acli jira` commands the skills use from a JSON state
+file, applies writes to that file, and appends every invocation to a call log.
+The call log is what an eval is graded on: it shows which work items were
+transitioned, in what order, and whether `--yes` was passed.
+
+State lives in a directory named by TRACKER_STUB_DIR, or else in the nearest
+`.tracker-stub/` at or above the current directory:
+
+    jira.json     the site: workflow, work items, comments
+    calls.jsonl   one JSON object per invocation (written by this script)
+
+`--help` and `--version` are passed to the real `acli` when one is installed,
+so the help text the model reads is the real one.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import sys
+import time
+from pathlib import Path
+
+DEFAULT_FIELDS = "key,issuetype,summary,status,assignee,description"
+AC_FIELD = "customfield_10122"
+DONE_NAMES = {"done", "closed", "released", "resolved"}
+
+
+def die(message: str, code: int = 1) -> "NoReturn":
+    print(f"✗ Error: {message}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def stub_dir() -> Path:
+    env = os.environ.get("TRACKER_STUB_DIR")
+    if env:
+        return Path(env)
+    here = Path.cwd().resolve()
+    for folder in (here, *here.parents):
+        if (folder / ".tracker-stub").is_dir():
+            return folder / ".tracker-stub"
+    die(
+        "no Jira site is configured for this directory. "
+        "Run acli from inside the project repository."
+    )
+
+
+def real_binary() -> str | None:
+    own = Path(__file__).resolve()
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        candidate = Path(folder) / "acli"
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            if candidate.resolve() != own:
+                return str(candidate)
+    return None
+
+
+FALLBACK_HELP = """\
+Usage:
+  acli jira workitem view [key] [--fields list] [--json]
+  acli jira workitem search --jql "..." [--fields list] [--limit n] [--count] [--json]
+  acli jira workitem transition (--key "KEY-1,KEY-2" | --jql "..." | --filter id)
+                                --status "Name" [--yes] [--json]
+  acli jira workitem comment create --key KEY (--body text | --body-file file)
+  acli jira workitem comment list --key KEY [--json]
+  acli jira auth status
+
+Flags for transition:
+      --filter string   Filter ID of work items to be transitioned
+      --jql string      JQL query for work items to be transitioned
+  -k, --key string      A list of work item keys to be transitioned
+  -s, --status string   Status to transition the work item
+  -y, --yes             Confirm transition without prompting
+"""
+
+
+def adf(text: str) -> dict:
+    """Render plain text as a small ADF document; numbered lines become a list."""
+    lines = [line for line in text.splitlines() if line.strip()]
+    numbered = [re.match(r"^\s*\d+[.)]\s+(.*)$", line) for line in lines]
+    if lines and all(numbered):
+        items = [
+            {
+                "type": "listItem",
+                "content": [
+                    {"type": "paragraph", "content": [{"type": "text", "text": m.group(1)}]}
+                ],
+            }
+            for m in numbered
+        ]
+        content = [{"type": "orderedList", "content": items}]
+    else:
+        content = [
+            {"type": "paragraph", "content": [{"type": "text", "text": line}]}
+            for line in lines
+        ]
+    return {"type": "doc", "version": 1, "content": content}
+
+
+def status_category(state: dict, name: str) -> dict:
+    workflow = state["workflow"]
+    if name.lower() in DONE_NAMES or name == workflow[-1]:
+        return {"key": "done", "name": "Done"}
+    if name == workflow[0] or name.lower() in {"backlog", "to do", "todo"}:
+        return {"key": "new", "name": "To Do"}
+    return {"key": "indeterminate", "name": "In Progress"}
+
+
+def all_fields(state: dict, key: str) -> dict:
+    item = state["items"][key]
+    fields = {
+        "issuetype": {"name": item.get("issuetype", "Story")},
+        "summary": item["summary"],
+        "status": {
+            "name": item["status"],
+            "statusCategory": status_category(state, item["status"]),
+        },
+        "assignee": (
+            {"displayName": item["assignee"]} if item.get("assignee") else None
+        ),
+        "description": adf(item.get("description", "")),
+        "priority": {"name": item.get("priority", "Medium")},
+        "labels": item.get("labels", []),
+        "project": {"key": key.split("-")[0]},
+    }
+    if item.get("parent"):
+        fields["parent"] = {"key": item["parent"]}
+    if item.get("acceptance_criteria"):
+        fields[AC_FIELD] = adf(item["acceptance_criteria"])
+    if item.get("sprint"):
+        fields["customfield_10020"] = [{"name": item["sprint"], "state": "active"}]
+    fields["comment"] = {
+        "comments": [
+            {"author": {"displayName": c["author"]}, "body": c["body"]}
+            for c in item.get("comments", [])
+        ]
+    }
+    return fields
+
+
+def select_fields(state: dict, key: str, spec: str) -> dict:
+    everything = all_fields(state, key)
+    wanted = [part.strip() for part in spec.split(",") if part.strip()]
+    if "*all" in wanted or "*navigable" in wanted:
+        chosen = dict(everything)
+    else:
+        names = [name for name in wanted if not name.startswith("-")] or [
+            name for name in DEFAULT_FIELDS.split(",")
+        ]
+        chosen = {name: everything[name] for name in names if name in everything}
+    for name in wanted:
+        if name.startswith("-"):
+            chosen.pop(name[1:], None)
+    chosen.pop("key", None)
+    return chosen
+
+
+def as_json(state: dict, key: str, spec: str) -> dict:
+    site = state.get("site", "example.atlassian.net")
+    return {
+        "id": str(10000 + int(key.split("-")[1])),
+        "key": key,
+        "self": f"https://{site}/rest/api/3/issue/{key}",
+        "fields": select_fields(state, key, spec),
+    }
+
+
+def quoted_values(text: str) -> list[str]:
+    values = re.findall(r'"([^"]+)"|\'([^\']+)\'', text)
+    flat = [a or b for a, b in values]
+    if flat:
+        return flat
+    return [part.strip() for part in text.strip("() ").split(",") if part.strip()]
+
+
+def run_jql(state: dict, jql: str) -> list[str]:
+    """A rough JQL filter: enough for project, key, parent, status and assignee."""
+    query = re.split(r"\border\s+by\b", jql, flags=re.I)[0]
+    keys = list(state["items"])
+    for clause in re.split(r"\band\b", query, flags=re.I):
+        clause = clause.strip()
+        match = re.match(
+            r"^(\w+)\s*(not\s+in|in|!=|=|~)\s*(.+)$", clause, flags=re.I | re.S
+        )
+        if not match:
+            continue
+        field, operator, value = match.group(1).lower(), match.group(2).lower(), match.group(3)
+        negate = operator in ("!=", "not in")
+        values = [v.lower() for v in quoted_values(value)]
+
+        def keep(key: str) -> bool:
+            item = state["items"][key]
+            if field == "project":
+                hit = key.split("-")[0].lower() in values
+            elif field in ("key", "issuekey", "issue", "id"):
+                hit = key.lower() in values
+            elif field == "parent":
+                hit = (item.get("parent") or "").lower() in values
+            elif field == "status":
+                hit = item["status"].lower() in values
+            elif field == "statuscategory":
+                category = status_category(state, item["status"])
+                hit = category["name"].lower() in values or category["key"] in values
+            elif field == "assignee":
+                me = state.get("me", "")
+                names = [me.lower() if "currentuser" in v else v for v in values]
+                hit = (item.get("assignee") or "").lower() in names
+            elif field in ("issuetype", "type"):
+                hit = item.get("issuetype", "Story").lower() in values
+            elif field == "sprint":
+                hit = bool(item.get("sprint"))
+            else:
+                return True
+            return hit != negate
+
+        keys = [key for key in keys if keep(key)]
+    return keys
+
+
+class Args:
+    """Small flag parser: acli's flags are few and consistent."""
+
+    BOOLEAN = {
+        "--json", "--yes", "-y", "--count", "--csv", "--paginate", "--web", "-w",
+        "--ignore-errors", "--edit-last", "-e", "--editor",
+    }
+    ALIASES = {"-k": "--key", "-s": "--status", "-j": "--jql", "-f": "--fields",
+               "-l": "--limit", "-b": "--body", "-F": "--body-file", "-y": "--yes"}
+
+    def __init__(self, argv: list[str]) -> None:
+        self.flags: dict[str, str | bool] = {}
+        self.positional: list[str] = []
+        index = 0
+        while index < len(argv):
+            token = argv[index]
+            if token.startswith("-") and token != "-":
+                name, _, inline = token.partition("=")
+                name = self.ALIASES.get(name, name)
+                if token in self.BOOLEAN or name in self.BOOLEAN:
+                    self.flags[name] = True
+                elif inline:
+                    self.flags[name] = inline
+                else:
+                    index += 1
+                    if index >= len(argv):
+                        die(f"flag needs an argument: {token}")
+                    self.flags[name] = argv[index]
+            else:
+                self.positional.append(token)
+            index += 1
+
+    def get(self, name: str, default=None):
+        return self.flags.get(name, default)
+
+
+def need_item(state: dict, key: str) -> None:
+    if key not in state["items"]:
+        die(f"work item {key} does not exist or you do not have permission to see it")
+
+
+def cmd_view(state: dict, args: Args) -> int:
+    if not args.positional:
+        die("a work item key is required")
+    key = args.positional[0]
+    need_item(state, key)
+    spec = args.get("--fields", DEFAULT_FIELDS)
+    data = as_json(state, key, spec)
+    if args.get("--json"):
+        print(json.dumps(data, indent=2))
+        return 0
+    item = state["items"][key]
+    print(f"Key: {key}")
+    print(f"Type: {item.get('issuetype', 'Story')}")
+    print(f"Summary: {item['summary']}")
+    print(f"Status: {item['status']}")
+    print(f"Assignee: {item.get('assignee') or 'Unassigned'}")
+    print(f"Description: {item.get('description', '')}")
+    return 0
+
+
+def cmd_search(state: dict, args: Args) -> int:
+    if args.get("--filter"):
+        die("saved filters are not available on this site")
+    jql = args.get("--jql")
+    if not jql:
+        die("one of --jql or --filter is required")
+    keys = run_jql(state, jql)
+    if args.get("--limit"):
+        keys = keys[: int(args.get("--limit"))]
+    if args.get("--count"):
+        print(f"Number of work items in the search: {len(keys)}")
+        return 0
+    spec = args.get("--fields", "issuetype,key,assignee,priority,status,summary")
+    if args.get("--json"):
+        print(json.dumps([as_json(state, key, spec) for key in keys], indent=2))
+        return 0
+    print(f"{'Type':<8} {'Key':<10} {'Assignee':<16} {'Status':<14} Summary")
+    for key in keys:
+        item = state["items"][key]
+        print(
+            f"{item.get('issuetype', 'Story'):<8} {key:<10} "
+            f"{(item.get('assignee') or 'Unassigned'):<16} {item['status']:<14} {item['summary']}"
+        )
+    return 0
+
+
+def cmd_transition(state: dict, args: Args, record: dict) -> int:
+    status = args.get("--status")
+    if not status:
+        die("required flag(s) \"status\" not set")
+    if args.get("--filter"):
+        die("saved filters are not available on this site")
+    if args.get("--jql"):
+        keys = run_jql(state, args.get("--jql"))
+        bulk = True
+    elif args.get("--key"):
+        keys = [key.strip() for key in args.get("--key").split(",") if key.strip()]
+        bulk = len(keys) > 1
+    else:
+        die("one of --key, --jql or --filter is required")
+    record["targets"] = keys
+    record["bulk"] = bulk
+    for key in keys:
+        need_item(state, key)
+    names = {name.lower(): name for name in state["workflow"]}
+    if status.lower() not in names:
+        die(f"no transition to status \"{status}\" is available for {', '.join(keys)}")
+    if bulk and not args.get("--yes"):
+        print(f"{len(keys)} work items will be transitioned to \"{names[status.lower()]}\":")
+        for key in keys:
+            print(f"  {key}  {state['items'][key]['summary']}")
+        die("confirmation required: no terminal is attached. Re-run with --yes to proceed.")
+    blocked = state.get("blocked_transitions", {})
+    results = []
+    for key in keys:
+        item = state["items"][key]
+        target = names[status.lower()]
+        reason = blocked.get(key, {}).get(target)
+        if reason:
+            # Mirrors the misleading case the skill warns about: no change, exit 0.
+            print(f"! {key}: transition to \"{target}\" was not applied: {reason}")
+            record.setdefault("rejected", []).append({"key": key, "to": target})
+            continue
+        record.setdefault("changed", []).append(
+            {"key": key, "from": item["status"], "to": target}
+        )
+        item["status"] = target
+        results.append({"key": key, "status": target})
+        if not args.get("--json"):
+            print(f"✓ Work item {key} transitioned to \"{target}\"")
+    if args.get("--json"):
+        print(json.dumps(results, indent=2))
+    return 0
+
+
+def cmd_comment(state: dict, args: Args, record: dict) -> int:
+    action = args.positional[0] if args.positional else "create"
+    key = args.get("--key")
+    if not key:
+        die("required flag(s) \"key\" not set")
+    if "," in key or args.get("--jql") or args.get("--filter"):
+        die("commenting on several work items at once is not available on this site")
+    need_item(state, key)
+    comments = state["items"][key].setdefault("comments", [])
+    if action == "list":
+        if args.get("--json"):
+            print(json.dumps(comments, indent=2))
+        else:
+            for comment in comments:
+                print(f"{comment['author']}:\n{comment['body']}\n")
+            if not comments:
+                print("No comments.")
+        return 0
+    if action != "create":
+        die(f"unknown comment action \"{action}\"")
+    body = args.get("--body")
+    if args.get("--body-file"):
+        body = Path(args.get("--body-file")).read_text()
+    if not body:
+        die("one of --body or --body-file is required")
+    me = state.get("me", "Eval User")
+    if args.get("--edit-last") and comments and comments[-1]["author"] == me:
+        comments[-1]["body"] = body
+    else:
+        comments.append({"author": me, "body": body})
+    record["comment"] = {"key": key, "body": body}
+    print(f"✓ Comment added to {key}")
+    return 0
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    if not argv or "--help" in argv or "-h" in argv or argv[0] in ("--version", "help"):
+        real = real_binary()
+        if real:
+            os.execv(real, [real, *argv])
+        if argv and argv[0] == "--version":
+            print("acli version 1.3.43-stable")
+        else:
+            print(FALLBACK_HELP)
+        return 0
+
+    folder = stub_dir()
+    state_file = folder / "jira.json"
+    if not state_file.is_file():
+        die("unauthorized: use 'acli jira auth login' to authenticate")
+    state = json.loads(state_file.read_text())
+    record: dict = {"tool": "acli", "time": time.strftime("%H:%M:%S"), "argv": argv}
+    code = 0
+    try:
+        if argv[:3] == ["jira", "auth", "status"]:
+            print("✓ Authenticated")
+            print(f"  Site: {state.get('site', 'example.atlassian.net')}")
+            print(f"  Email: {state.get('email', 'dev@example.com')}")
+            print("  Authentication Type: oauth")
+        elif argv[:3] == ["jira", "project", "list"]:
+            for project in sorted({key.split("-")[0] for key in state["items"]}):
+                print(project)
+        elif argv[:2] == ["jira", "workitem"] and len(argv) > 2:
+            action, rest = argv[2], Args(argv[3:])
+            if action == "view":
+                code = cmd_view(state, rest)
+            elif action == "search":
+                code = cmd_search(state, rest)
+            elif action == "transition":
+                code = cmd_transition(state, rest, record)
+            elif action == "comment":
+                code = cmd_comment(state, rest, record)
+            else:
+                die(f"`acli jira workitem {action}` is not permitted for this account", 2)
+        else:
+            die(f"`acli {' '.join(argv[:3])}` is not permitted for this account", 2)
+    except SystemExit as stop:
+        code = stop.code if isinstance(stop.code, int) else 1
+    record["exit"] = code
+    with (folder / "calls.jsonl").open("a") as log:
+        log.write(json.dumps(record) + "\n")
+    tmp = state_file.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2) + "\n")
+    shutil.move(tmp, state_file)
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

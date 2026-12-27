@@ -9,7 +9,7 @@ compatibility: >
   fallback is documented for environments without jq.
 metadata:
   author: skwashd
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # PyPI Version Lookup
@@ -19,10 +19,6 @@ Look up the latest published version of a Python package from the PyPI JSON API 
 ## Dependencies
 
 This skill shells out to `curl` and `jq`. Both are required.
-
-- Debian / Ubuntu: `apt install jq` (curl is usually preinstalled)
-- macOS: `brew install jq`
-- Alpine: `apk add jq curl`
 
 If `jq` is unavailable in the target environment, fall back to a Python one-liner that uses only the standard library:
 
@@ -63,12 +59,12 @@ uv run --script check_versions.py fastapi torch transformers ruff
 
 It reports the latest version, yanked status, release age, and `requires_python`
 for each package in one pass, and exits non-zero if any lookup failed or any
-package is yanked. Pass `--max-age-hours 24` to also fail on releases younger
+package is yanked. Pass `--max-age-hours 72` to also fail on releases younger
 than the cooldown window (see below), which makes it usable directly as a CI or
 pre-commit gate:
 
 ```bash
-uv run --script check_versions.py --max-age-hours 24 fastapi ruff
+uv run --script check_versions.py --max-age-hours 72 fastapi ruff
 ```
 
 Three reasons it exists rather than another `curl | jq` pipeline:
@@ -94,12 +90,9 @@ Replace `<package>` with the exact PyPI package name (e.g., `requests`, `numpy`,
 
 ### Flags explained
 
-- `-s` — Silent mode; suppresses the progress meter.
-- `-S` — But still print errors. `-s` alone swallows the diagnostic along with the progress bar, which makes failures much harder to explain to the user. Always pair them.
-- `-f` — Fail on HTTP errors, returning a non-zero exit code instead of writing an HTML error page to stdout.
+- `-sS` — Silent, but still print errors. `-s` alone swallows the diagnostic along with the progress bar, which makes failures much harder to explain to the user. Always pair them.
+- `-f` — Exit non-zero on HTTP errors (the pipeline trap below depends on this).
 - `--retry 3` — curl's own retry with backoff, covering transient 5xx, 408, 429 and connection failures. This replaces a hand-rolled retry loop. **Do not add `--retry-all-errors`** — despite the name suggesting robustness, it makes curl retry a 404 as well, so every typo'd or missing package costs three pointless backoff rounds (measured: ~7s versus ~0.08s). A missing package will not appear on the third try.
-- `--max-time 15` — Abort if the entire request (including retries of a single attempt) takes too long.
-- `-A "$PYPI_UA"` — Identify the consumer, as PyPI's docs request.
 - `jq -e` — Exit non-zero if the result is `null` or `false`, so a missing field is an error rather than the literal string `null`.
 
 ### Detecting failure correctly — read this before copying any pipeline
@@ -184,24 +177,6 @@ try. This is the reason `--retry-all-errors` is deliberately absent: it would re
 - **Network timeout** — `--max-time 15` bounds this, and `--retry 3` backs off and tries again.
 - **Package doesn't exist** — curl returns a non-zero exit code thanks to `-f`. Detect it by testing the assignment directly (`if version=$(...)`) with `pipefail` set — **not** by checking `$?` after the pipeline, which reports jq's status. See "Detecting failure correctly" above.
 
-## Example usage
-
-Single package:
-
-```bash
-curl -sSf --retry 3 --max-time 15 -A "$PYPI_UA" \
-  "https://pypi.org/pypi/requests/json" | jq -er '.info.version'
-# → 2.34.2
-```
-
-With retry wrapper:
-
-```bash
-version=$(lookup_version "requests")
-echo "requests==${version}"
-# → requests==2.34.2
-```
-
 ## What `info.version` actually guarantees
 
 Worth knowing precisely, because it determines how much extra checking you need to do. The
@@ -269,9 +244,9 @@ to the Index API and that the key "may be removed entirely from this API respons
 been removed from the per-version endpoint. If you need to walk releases to find the highest
 non-yanked one, prefer the Index API (see below), where `yanked` is exposed per file.
 
-## Fresh-release cooldown (24 hours)
+## Fresh-release cooldown (3 days)
 
-A version that was uploaded in the last 24 hours has had no time to be vetted by the wider community. Compromised maintainer accounts and accidental bad releases are most often caught within the first day. Refuse to pin anything younger than that, and pin the previous release instead.
+A version that was uploaded in the last 3 days has had little time to be vetted by the wider community. Compromised maintainer accounts and accidental bad releases are most often caught within the first few days. Refuse to pin anything younger than that, and pin the newest release that is old enough instead. Three days matches the cooldown GitHub applies to Dependabot version updates by default, so a hand-pinned version and a Dependabot PR are held to the same window.
 
 The PyPI JSON API exposes upload times under `urls[]`. **Use `upload_time_iso_8601`, not
 `upload_time`** — the two look interchangeable and are not:
@@ -283,7 +258,7 @@ upload_time_iso_8601: "2026-05-14T19:25:26.443000Z"    <- explicit Z (UTC), micr
 
 Both are UTC, but only the second *says* so. Most date libraries will parse the first as local
 time, silently shifting the computed age by your timezone offset — which in Australia is enough
-to slip a 14-hour-old release past a 24-hour check.
+to slip a 62-hour-old release past a 72-hour check.
 
 Take the earliest upload time across the release's files rather than `[0]`, since file order in
 the response is not guaranteed:
@@ -297,7 +272,7 @@ version=$(jq -er '.info.version' <<<"$json")
 upload_time=$(jq -er '[.urls[].upload_time_iso_8601] | min' <<<"$json")
 
 age=$(( $(date -u +%s) - $(date -u -d "${upload_time}" +%s) ))
-if [ "$age" -lt 86400 ]; then
+if [ "$age" -lt 259200 ]; then   # 3 days
   echo "${pkg}==${version} is only $((age/3600))h old; refusing to pin" >&2
   exit 1
 fi
@@ -308,7 +283,7 @@ Note this fetches the JSON once and queries it twice with a here-string, rather 
 requests for the same document.
 
 If the latest release is too fresh, use the Index API to find the highest non-yanked version
-whose upload time is more than 24 hours ago (see below) — `.releases` on the JSON API would also
+whose upload time is more than 3 days ago (see below) — `.releases` on the JSON API would also
 work but is deprecated.
 
 On macOS / BSD, `date -u -d` is not available. Use

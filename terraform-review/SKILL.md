@@ -1,6 +1,6 @@
 ---
 name: terraform-review
-description: Review and generate high-quality Terraform code, with checks aligned to tflint's AWS ruleset and the dave-says custom ruleset. Use whenever the user shares, pastes, or uploads any .tf files — treat shared Terraform as an implicit request for feedback even if they don't explicitly ask. Also trigger when the user asks to write, generate, scaffold, or refactor Terraform from scratch. Covers naming, file organization, IAM, S3, VPC, CloudWatch, module design, and formatting. Guidance is primarily AWS-focused, but naming, variable hygiene, file layout, and module design apply to any provider, including OpenTofu. Trigger on any mention of Terraform, OpenTofu, HCL, .tf files, tflint, infrastructure-as-code review, "clean up my infra code", "best practices for TF", or casual sharing like "here's my Terraform, thoughts?".
+description: Review and generate high-quality Terraform code, with checks aligned to tflint's AWS ruleset and the dave-says custom ruleset. Use whenever the user shares, pastes, or uploads any .tf files — treat shared Terraform as an implicit request for feedback even if they don't explicitly ask. Also trigger when the user asks to write, generate, scaffold, or refactor Terraform from scratch. Covers naming, file organization, IAM, S3, VPC, CloudWatch, module design, and formatting. Guidance is primarily AWS-focused, but naming, variable hygiene, file layout, and module design apply to any provider, including OpenTofu. Trigger on any mention of Terraform, OpenTofu, HCL, .tf files or tflint, and on casual sharing like "here's my Terraform, thoughts?".
 allowed-tools: Read Write Edit Glob Grep Bash(terraform *) Bash(tofu *) Bash(tflint *)
 license: MIT
 compatibility: >
@@ -396,13 +396,13 @@ Configure both plugins in `.tflint.hcl` (tflint also accepts `.tflint.json` if y
 ```hcl
 plugin "aws" {
   enabled = true
-  version = "0.48.0"
+  version = "0.50.0"
   source  = "github.com/terraform-linters/tflint-ruleset-aws"
 }
 
 plugin "dave-says" {
   enabled = true
-  version = "0.4.0"
+  version = "0.4.1"
   source  = "github.com/skwashd/tflint-ruleset-dave-says"
 }
 

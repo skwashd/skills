@@ -1,0 +1,8 @@
+[project]
+name = "ledger-sync"
+version = "0.4.0"
+requires-python = ">=3.12"
+dependencies = ["psycopg>=3.2", "structlog>=24.4"]
+
+[project.scripts]
+ledger-sync = "ledger_sync.cli:main"

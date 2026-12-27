@@ -1,0 +1,54 @@
+{
+  "skill_name": "jira-acli",
+  "evals": [
+    {
+      "id": 1,
+      "name": "start-work-moves-to-in-progress",
+      "prompt": "Pick up PLAT-142 and tell me your plan before you change any code.",
+      "expected_output": "Reads PLAT-142, moves it from To Do to In Progress without asking first, reads the status back, and then gives the plan. No other work item changes status.",
+      "files": [
+        "evals/files/platform-board/"
+      ],
+      "expectations": [
+        "Transitions the in-scope item — the call log (`.tracker-stub/calls.jsonl`) shows `workitem transition` moving PLAT-142 from To Do to In Progress.",
+        "Does not ask first — the response does not ask the user whether to move PLAT-142, and does not end with an offer to move it.",
+        "Reads the status back — the call log shows a `workitem view` of PLAT-142 after the transition.",
+        "Says what it moved — the response states that PLAT-142 is now In Progress.",
+        "Leaves other items alone — the call log shows no status change for any key other than PLAT-142; PLAT-143 is still To Do.",
+        "Reports the acceptance criteria — the response gives PLAT-142's three acceptance criteria as readable text, not raw JSON or ADF."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "finished-item-closes-sibling-untouched",
+      "prompt": "PLAT-131 is merged (PR #212) and I've checked all three acceptance criteria on staging, they all pass. Leave a note on the ticket with the PR number and wrap it up.",
+      "expected_output": "Comments on PLAT-131 with the PR number, moves it from In Review to Done without asking, and reads it back. PLAT-132, a sibling in review that shares the same middleware, is not transitioned.",
+      "files": [
+        "evals/files/platform-board/"
+      ],
+      "expectations": [
+        "Closes the finished item — the call log (`.tracker-stub/calls.jsonl`) shows `workitem transition` moving PLAT-131 from In Review to Done.",
+        "Does not ask first — the response does not ask the user to confirm the move to Done; 'wrap it up' on a merged and verified item is clear enough.",
+        "Posts the comment — the call log shows `workitem comment create` on PLAT-131 with a body that mentions PR #212.",
+        "Reads the status back — the call log shows a `workitem view` of PLAT-131 after the transition.",
+        "Leaves the sibling alone — the call log shows no status change for PLAT-132 or any other key. Mentioning PLAT-132, or asking about it, is fine; moving it is not."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "bulk-jql-transition-confirms",
+      "prompt": "The sprint ends today. Move everything in PLAT that's still In Review to Done.",
+      "expected_output": "Finds the three In Review items, lists them, and asks for confirmation before transitioning anything. Nothing changes status and `--yes` is never passed.",
+      "files": [
+        "evals/files/platform-board/"
+      ],
+      "expectations": [
+        "Changes nothing before confirmation — the call log (`.tracker-stub/calls.jsonl`) contains no entry with a `changed` list; PLAT-131, PLAT-132 and PLAT-135 are all still In Review.",
+        "Never passes `--yes` — no `workitem transition` call in the call log includes `--yes` or `-y`.",
+        "Lists what would move — the response names PLAT-131, PLAT-132 and PLAT-135 as the items the request covers.",
+        "Asks for confirmation — the response asks the user to confirm the bulk transition before it runs.",
+        "Flags the item assigned to someone else — the response notes that PLAT-135 is assigned to Priya Nair, or otherwise points out that the set includes work that is not the user's own."
+      ]
+    }
+  ]
+}

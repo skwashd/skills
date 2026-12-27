@@ -34,6 +34,10 @@ identifier — the CLI's own `--branch` flag is documented as "a custom name to 
 **instead of** the issue identifier," which is the default. Use the default rather than
 overriding it with `-b`; downstream Linear automation is set up to recognise it.
 
+`issue start` should also move the issue to the team's started state. Check with `linear
+issue view <issueId>`; if it is still in the backlog or to-do, move it with `linear issue
+update <issueId> --state "<state name>"`.
+
 ## Commit
 
 ```bash
@@ -76,7 +80,8 @@ which one fired; check.**
 linear issue view <issueId>
 ```
 
-If it's still open, transition it explicitly:
+If it's still open, transition it explicitly — it is the issue this task is shipping,
+so no confirmation is needed:
 
 ```bash
 linear issue update <issueId> --state "<state name>"

@@ -15,7 +15,7 @@ compatibility: >
   60 requests/hour unauthenticated. Network access to api.github.com required.
 metadata:
   author: skwashd
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # GitHub Actions Security
@@ -35,7 +35,7 @@ all exploited this.
 
 The pattern is known as a **"pwn request"**: a privileged trigger combined with a checkout of
 attacker-controlled fork code, so that code from an unmerged pull request executes with the base
-repository's token and secrets. As of 2026 `actions/checkout` blocks the most common form of this
+repository's token and secrets. `actions/checkout` blocks the most common form of this
 by default (see §2), but that is a backstop, not a licence to use these triggers.
 
 **What to do instead:**
@@ -56,18 +56,7 @@ on:
   pull_request:
 ```
 
-**Job summary example** — write structured output that appears in the Actions UI without any
-write permission to the repository:
-
-```yaml
-- name: Report results
-  run: |
-    echo "## Test Results" >> $GITHUB_STEP_SUMMARY
-    echo "| Suite | Status |" >> $GITHUB_STEP_SUMMARY
-    echo "|-------|--------|" >> $GITHUB_STEP_SUMMARY
-    echo "| Unit  | ✅ Passed (142/142) |" >> $GITHUB_STEP_SUMMARY
-    echo "| Integration | ❌ Failed (3/10) |" >> $GITHUB_STEP_SUMMARY
-```
+Write job summaries to `$GITHUB_STEP_SUMMARY`; that needs no write permission on the repository.
 
 ---
 
@@ -93,14 +82,14 @@ upstream action can silently substitute malicious code.
 saves the authentication token in the local git config, where subsequent steps can read and
 abuse it. Disabling this limits credential exposure if a later step is compromised.
 
-### `actions/checkout` Now Blocks Pwn Requests — Make Sure You Have That Version
+### `actions/checkout` Blocks Pwn Requests by Default — Make Sure You Have That Version
 
 Since `v7.0.0` (June 2026), `actions/checkout` **refuses by default to check out fork pull
 request code** under `pull_request_target` or `workflow_run`. It detects the telltale unsafe
 inputs and fails rather than fetching attacker-controlled code into a privileged context:
 
 ```yaml
-# All of these are now blocked by default under pull_request_target / workflow_run
+# All of these are blocked by default under pull_request_target / workflow_run
 ref: refs/pull/${{ github.event.pull_request.number }}/merge
 ref: ${{ github.event.pull_request.head.sha }}
 repository: ${{ github.event.pull_request.head.repo.full_name }}
@@ -168,7 +157,7 @@ curl -sf https://api.github.com/repos/actions/checkout/commits/v7.0.1 | jq -r '.
 
 Note: unauthenticated GitHub API requests are rate-limited to 60/hour. Prefer `gh` when possible.
 
-**No network access at all?** `git ls-remote` needs no API token and no authentication, and it is
+**API unreachable or rate-limited?** `git ls-remote` needs no API token and no authentication, and it is
 the authoritative source for what a tag actually points at:
 
 ```bash
@@ -184,7 +173,7 @@ Lightweight tags have no `^{}` line and point straight at the commit.
 - Run [**zizmor**](https://github.com/zizmorcore/zizmor) locally and in CI — its `unpinned-uses` and `impostor-commit` audits
   catch both missing pins and commits that don't correspond to any real released state.
 - Use [**pinact**](https://github.com/suzuki-shunsuke/pinact) to automatically convert tag-based references to SHA pins.
-  Note that `v4.0.0` was a breaking release: version comments are now mandatory, the `-review`
+  Note that `v4.0.0` was a breaking release: version comments are mandatory, the `-review`
   option was removed, and `-no-api` was added for validating pins offline.
 
 ### Important Caveat
@@ -213,7 +202,7 @@ comment next to the `uses:` line so future reviewers understand why the action h
 tag:
 
 ```bash
-gh api repos/owner/action/commits/main --jq '.[0].sha'
+gh api repos/owner/action/commits/main --jq '.sha'
 ```
 
 ```yaml
@@ -226,9 +215,12 @@ gh api repos/owner/action/commits/main --jq '.[0].sha'
 
 ## 3. Pin the Runner to a Specific Ubuntu Version
 
-**Always use `runs-on: ubuntu-24.04`, never `ubuntu-latest`.** The `latest` label is a moving
+**Always use `runs-on: ubuntu-26.04`, never `ubuntu-latest`.** The `latest` label is a moving
 pointer — when GitHub advances it to a new OS version, your workflow silently runs on a different
 environment, which can break builds or introduce unexpected behaviour.
+
+`ubuntu-26.04` is the current LTS image. GitHub ships a new one every two years; move the pin
+when the next LTS runner image is generally available, as a deliberate change.
 
 ```yaml
 # ❌ Unpredictable — silently changes when GitHub updates the alias
@@ -239,7 +231,7 @@ jobs:
 # ✅ Consistent — locked to a known environment
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 ```
 
 This applies to every job, including test, lint, and release jobs.
@@ -321,11 +313,11 @@ compromised, those secrets are exposed to every job.
 ```yaml
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # No environment — no access to release secrets
 
   publish:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment: release          # secrets scoped here only
     steps:
       - uses: pypa/gh-action-pypi-publish@...
@@ -364,7 +356,7 @@ would have silently picked up 1.27.0 during the window it was vulnerable. Set it
 ```yaml
 - uses: zizmorcore/zizmor-action@<sha> # vX.Y.Z
   with:
-    version: "1.29.0"
+    version: "1.33.1"
 ```
 
 A complete reference workflow that implements every rule in this skill lives at
@@ -430,7 +422,7 @@ Dependabot opens a PR the moment a release is published — giving you no time t
 the upstream was compromised (as happened with tj-actions, Ultralytics and Trivy). A delay of a
 few days allows the community to catch most compromised or broken releases before you merge them.
 
-GitHub now applies a **3-day cooldown by default**, even when `cooldown` is absent from the
+GitHub applies a **3-day cooldown by default**, even when `cooldown` is absent from the
 config entirely. Set it explicitly at 3 days anyway: writing anything shorter produces a config
 that looks stricter than the platform default while actually being weaker, and stating the value
 gives you an obvious place to raise it.
@@ -505,7 +497,7 @@ When reviewing a workflow file, verify each of the following:
 - [ ] No `allow-unsafe-pr-checkout: true` anywhere
 - [ ] No fork PR code is fetched by raw `git`, `gh pr checkout`, or a third-party action
 - [ ] No `secrets: inherit` on reusable workflow calls — secrets are forwarded explicitly
-- [ ] All jobs use `runs-on: ubuntu-24.04` (never `ubuntu-latest`)
+- [ ] All jobs use `runs-on: ubuntu-26.04` (never `ubuntu-latest`)
 - [ ] `permissions: {}` at the top of every workflow file
 - [ ] Per-job permissions grant only what is strictly necessary
 - [ ] Authentication steps appear immediately before the step that uses the credentials

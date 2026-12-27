@@ -14,7 +14,7 @@ compatibility: >
   read from the repository's CLAUDE.md rather than assumed.
 metadata:
   author: skwashd
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # Ship a story
@@ -36,7 +36,7 @@ criteria being met. Not when the code is written, not when the PR is merged, not
 the pipeline is green. When you have watched the thing work.
 
 This matters because the most common way agentic work fails is finishing early —
-reporting a correct-looking diff as a completed outcome. Hold the line on this.
+reporting a correct-looking diff as a completed outcome.
 
 ## Which tracker
 
@@ -112,6 +112,10 @@ key, exactly as it appears (`PROJ-123`, `ENG-45`), with no case change, slug or
 appended text. Some trackers generate their own branch name as part of starting work;
 where the adapter says to use that, use it verbatim rather than hand-rolling one, since
 downstream integrations often match on the exact name.
+
+Then move the work item to in progress, per the adapter, if it is still in the backlog
+or to-do. The user named this item as the task, so the move needs no confirmation — make
+it, and say that you did. Leave alone an item that is already further along.
 
 ### 3. Implement
 
@@ -251,8 +255,6 @@ Watch the deployment run to completion. A merged PR is not a deployed change.
 
 ### 8. Verify against the acceptance criteria
 
-This is the part that cannot be skipped or summarised.
-
 Work through the acceptance criteria one at a time. For each, run something that
 produces evidence.
 
@@ -301,6 +303,8 @@ Include anything your verification wrote — test records created, messages rece
 the user can clean up if they need to.
 
 Then close the work item per the adapter, with a comment recording what was verified.
+Once every criterion has passed, this is the expected end of the task, not a step to ask
+about — make the transition. If a criterion failed, leave the item open and say so.
 **Check first whether the merge already closed or transitioned it** — several trackers
 do this automatically, and re-closing or re-transitioning an already-closed item is
 noise, not a safety net. Verify the end state rather than assuming either way.
@@ -325,13 +329,18 @@ around.
 - Force pushing anything
 - Changing repository or workflow settings
 - Deleting a branch other than the one just merged
-- Any tracker status change or bulk operation on the tracker
+- A bulk operation on the tracker, or a status change to a work item the user has not
+  put in scope for this task
+
+Moving the work item this task is shipping — to in progress when work starts, to done
+once step 8 has passed — is part of the job and needs no confirmation. The same holds
+for any other item the user explicitly named as in scope.
 
 ## Failure modes to avoid
 
 - **Declaring done at green CI.** Green means it deployed, not that it works.
 - **Trusting a command that cannot fail.** Some tools exit 0 on failure unless told
-  otherwise — `gh run watch` is the example this skill used to get wrong. Before relying
+  otherwise — `gh run watch` without `--exit-status` is one. Before relying
   on any check to gate a decision, know what it does on failure.
 - **Verifying by reading the code.** Verification is observation, not inspection.
 - **Speculative re-pushes.** Read the failure, then fix the failure.
