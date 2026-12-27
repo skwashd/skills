@@ -21,6 +21,8 @@ Exit codes:
      AWS call was unavailable: timeout, denied, malformed response).
      Validation is incomplete; warnings may also be present. Callers that
      require AWS validation must treat 3 as a failure.
+  4  setup error: a required dependency (jsonschema or jsonata-python) is
+     missing, so nothing was validated. Install requirements.txt.
 
 Usage:
   python scripts/validate.py workflow.asl.json
@@ -50,13 +52,21 @@ import _jsonata_syntax as _jsyntax  # noqa: E402
 import _probe_creds    # noqa: E402
 
 
+EXIT_SETUP = 4
+
 try:
-    import jsonschema
     from jsonschema import Draft202012Validator
 except ImportError:
-    print("ERROR: jsonschema is required. Install with: pip install jsonschema",
-          file=sys.stderr)
-    sys.exit(2)
+    Draft202012Validator = None  # reported by _missing_dependencies()
+
+
+def _missing_dependencies() -> list[str]:
+    missing = []
+    if Draft202012Validator is None:
+        missing.append("jsonschema")
+    if not _jsyntax.HAS_PARSER:
+        missing.append("jsonata-python")
+    return missing
 
 
 # ---------------------------------------------------------------------------
@@ -361,6 +371,13 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--no-aws", action="store_true",
                     help="skip L3/L4 even if creds are present")
     args = ap.parse_args(argv)
+    missing = _missing_dependencies()
+    if missing:
+        req = os.path.join(_HERE, "..", "requirements.txt")
+        print(f"SETUP ERROR: required dependencies missing: {', '.join(missing)}. "
+              f"Nothing was validated. Install with: pip install -r {os.path.normpath(req)}",
+              file=sys.stderr)
+        return EXIT_SETUP
     if args.allow_live_calls and not (args.test_states and args.role_arn):
         ap.error("--allow-live-calls needs --test-states and --role-arn")
 

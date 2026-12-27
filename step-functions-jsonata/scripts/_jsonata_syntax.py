@@ -11,7 +11,9 @@ would otherwise accept:
   - unqualified field names at the top of the expression
 
 We detect these with lightweight structural checks before handing the inner
-text to jsonata-python for full parse validation. jsonata-python implements
+text to jsonata-python for full parse validation. jsonata-python is a
+required dependency (requirements.txt); without it every expression fails
+with a setup message rather than silently skipping the parse. jsonata-python implements
 JSONata 2.x; Step Functions implements 2.0.6. This check is therefore a
 *superset* of what AWS accepts — it will not reject valid Step Functions
 JSONata, but it may accept expressions that AWS later rejects (e.g. the
@@ -26,9 +28,12 @@ from typing import Optional, Tuple
 
 try:
     import jsonata as _jsonata_mod  # type: ignore
-    _HAS_JSONATA = True
+    HAS_PARSER = True
 except ImportError:
-    _HAS_JSONATA = False
+    HAS_PARSER = False
+
+PARSER_MISSING = ("jsonata-python is not installed, so this expression was not parsed; "
+                  "install requirements.txt")
 
 _EXPR_RE = re.compile(r"^\{%([\s\S]*)%\}$")
 
@@ -78,12 +83,14 @@ def check_expression(expr: str) -> Tuple[bool, Optional[str]]:
             "a named variable like $myVar, or a JSONata function call like $count(...)"
         )
 
-    # Syntactic parse via jsonata-python, if available.
-    if _HAS_JSONATA:
-        try:
-            _jsonata_mod.Jsonata(inner)
-        except Exception as e:  # noqa: BLE001 - library raises assorted types
-            return False, f"JSONata syntax error: {e}"
+    # Syntactic parse via jsonata-python. The parser is required: without it
+    # a malformed expression such as `1 +` would pass, so fail closed.
+    if not HAS_PARSER:
+        return False, PARSER_MISSING
+    try:
+        _jsonata_mod.Jsonata(inner)
+    except Exception as e:  # noqa: BLE001 - library raises assorted types
+        return False, f"JSONata syntax error: {e}"
 
     return True, None
 
