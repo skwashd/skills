@@ -155,17 +155,27 @@ arn:aws:states:::aws-sdk:<service>:<action>
 arn:aws:states:::aws-sdk:<service>:<action>.waitForTaskToken
 ```
 
-The IAM action is typically `<service>:<Action>` with the first letter of `<Action>` uppercased (SDK is camelCase; IAM is PascalCase). The SDK service name is not always the IAM prefix: `bedrockruntime` → `bedrock`, `sfn` → `states`, `cloudwatchlogs` → `logs`, `elasticloadbalancingv2` → `elasticloadbalancing`, `efs` → `elasticfilesystem`, `eventbridge` → `events`, `sesv2` → `ses`. Some actions are authorised by a differently named IAM action, for example Bedrock `converse` needs `bedrock:InvokeModel`. `scripts/_infer_iam.py` applies these mappings.
+The SDK action name is **not** reliably the IAM action. Some operations are authorised by a differently named action: S3 `headObject` needs `s3:GetObject` on the object and `listObjectsV2` needs `s3:ListBucket` on the bucket, so `s3:HeadObject` and `s3:ListObjectsV2` (which do not exist) would deploy and then fail with AccessDenied. The SDK service name is not always the IAM prefix either: `bedrockruntime` → `bedrock`, `sfn` → `states`, `cloudwatchlogs` → `logs`, `elasticloadbalancingv2` → `elasticloadbalancing`, `efs` → `elasticfilesystem`, `eventbridge` → `events`, `sesv2` → `ses`.
 
-Examples:
-- `arn:aws:states:::aws-sdk:s3:headObject` → `s3:HeadObject`
-- `arn:aws:states:::aws-sdk:secretsmanager:getSecretValue` → `secretsmanager:GetSecretValue`
-- `arn:aws:states:::aws-sdk:bedrockruntime:invokeModel` → `bedrock:InvokeModel` (the SDK service name has no hyphen; prefer the optimised `arn:aws:states:::bedrock:invokeModel`)
-- `arn:aws:states:::aws-sdk:kinesis:putRecords` → `kinesis:PutRecords`
+`scripts/_infer_iam.py` grants only verified mappings:
+
+| SDK Resource suffix | IAM action | Resource |
+|---|---|---|
+| `s3:getObject`, `s3:headObject` | `s3:GetObject` (+ `s3:GetObjectVersion` when `VersionId` is set) | `arn:aws:s3:::<Bucket>/<Key>` |
+| `s3:putObject` | `s3:PutObject` | `arn:aws:s3:::<Bucket>/<Key>` |
+| `s3:deleteObject` | `s3:DeleteObject` (+ `s3:DeleteObjectVersion` with `VersionId`) | `arn:aws:s3:::<Bucket>/<Key>` |
+| `s3:listObjectsV2`, `s3:listObjects` | `s3:ListBucket` | `arn:aws:s3:::<Bucket>` |
+| `dynamodb:getItem`, `putItem`, `updateItem`, `deleteItem`, `query`, `scan` | `dynamodb:<Action>` | the table (and `/index/*` for query and scan) |
+| `bedrockruntime:invokeModel`, `converse` | `bedrock:InvokeModel` | `ModelId` when it is an ARN |
+| `bedrockruntime:invokeModelWithResponseStream`, `converseStream` | `bedrock:InvokeModelWithResponseStream` | `ModelId` when it is an ARN |
+
+A literal `Bucket` or `Key` scopes the resource; a computed one widens only that part (`<Bucket>/*`, or `"*"` without a bucket). Every other SDK action is reported as unresolved (`W_IAM_UNRESOLVED` from the validator, exit 2 from the emitters) with the API-name guess as a hint, for example `aws-sdk:kinesis:putRecords` suggests `kinesis:PutRecords`. Check the action in the [Service Authorization Reference](https://docs.aws.amazon.com/service-authorization/latest/reference/reference_policies_actions-resources-contextkeys.html) and supply it with `--extra-iam`. For S3, note that `HeadObject` and `GetObject` on a missing key return 403 rather than 404 unless the role also has `s3:ListBucket` on the bucket.
+
+Prefer an optimised integration where one exists, for example `arn:aws:states:::bedrock:invokeModel` over `aws-sdk:bedrockruntime:invokeModel` (the SDK service name has no hyphen).
 
 Doc: https://docs.aws.amazon.com/step-functions/latest/dg/supported-services-awssdk.html
 
-Over 200 services are supported. When uncertain about an action name's capitalization, check the AWS CLI for the service — it uses the same camelCase as the SDK integration.
+Over 200 services are supported. The AWS CLI uses the same camelCase operation names as the SDK integration, which helps when writing the `Resource`; it does not tell you the IAM action.
 
 ## Distributed Map ItemReader / ResultWriter
 

@@ -68,9 +68,13 @@ def test_bedrock_optimised_and_sdk():
     assert g["Conv"].actions == ["bedrock:InvokeModel"]
 
 
-def test_sdk_service_prefix_mapping():
-    g, _ = _grants(_machine(A=_task("arn:aws:states:::aws-sdk:sfn:listStateMachines")))
-    assert g["A"].actions == ["states:ListStateMachines"]
+def test_unmapped_sdk_action_is_unresolved_with_prefix_mapped_hint():
+    # sfn is the SDK name, states the IAM prefix: the hint uses the IAM one,
+    # but a hint never becomes a grant.
+    g, unresolved = _grants(_machine(A=_task("arn:aws:states:::aws-sdk:sfn:listStateMachines")))
+    assert "A" not in g
+    [u] = unresolved
+    assert u.path == "$.States.A" and "states:ListStateMachines" in u.reason
 
 
 def test_distributed_map_s3_reader_writer_and_child_starts():

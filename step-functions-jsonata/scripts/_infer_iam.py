@@ -242,10 +242,55 @@ _SDK_IAM_PREFIX = {
     "eventbridge": "events",
     "sesv2": "ses",
 }
-# SDK actions authorised by a differently named IAM action.
-_SDK_IAM_ACTION = {
-    ("bedrock", "converse"): "InvokeModel",
-    ("bedrock", "converseStream"): "InvokeModelWithResponseStream",
+
+
+def _s3_object(state: dict, resource: str) -> list[str]:
+    bucket, key = _arg(state, "Bucket"), _arg(state, "Key")
+    if not bucket:
+        return ["*"]
+    return [f"arn:{_partition(resource)}:s3:::{bucket}/{key if key else '*'}"]
+
+
+def _s3_bucket(state: dict, resource: str) -> list[str]:
+    bucket = _arg(state, "Bucket")
+    return [f"arn:{_partition(resource)}:s3:::{bucket}"] if bucket else ["*"]
+
+
+def _versioned(plain: str, versioned: str) -> Callable[[dict], list[str]]:
+    """S3 authorises a request for a specific VersionId with the *Version
+    action. The VersionId may be computed, so its presence is what counts."""
+    def actions(state: dict) -> list[str]:
+        args = state.get("Arguments")
+        has_version = isinstance(args, dict) and "VersionId" in args
+        return [plain, versioned] if has_version else [plain]
+    return actions
+
+
+def _fixed(*actions: str) -> Callable[[dict], list[str]]:
+    return lambda state: list(actions)
+
+
+# SDK integrations with a verified IAM mapping, keyed by (IAM prefix, SDK
+# action). The IAM action often differs from the API name: HeadObject is
+# authorised by s3:GetObject and ListObjectsV2 by s3:ListBucket, so the
+# capitalised API name would be an action that does not exist. Anything not
+# listed here (or in _RULES) is reported as unresolved rather than guessed.
+# Sources: the Amazon S3 API reference permission notes for each operation,
+# and the Amazon Bedrock Converse API reference.
+_SDK_ACTIONS: dict[tuple[str, str], tuple[Callable[[dict], list[str]],
+                                          Callable[[dict, str], list[str]]]] = {
+    ("s3", "getObject"): (_versioned("s3:GetObject", "s3:GetObjectVersion"), _s3_object),
+    ("s3", "headObject"): (_versioned("s3:GetObject", "s3:GetObjectVersion"), _s3_object),
+    ("s3", "putObject"): (_fixed("s3:PutObject"), _s3_object),
+    ("s3", "deleteObject"): (_versioned("s3:DeleteObject", "s3:DeleteObjectVersion"), _s3_object),
+    ("s3", "listObjectsV2"): (_fixed("s3:ListBucket"), _s3_bucket),
+    ("s3", "listObjects"): (_fixed("s3:ListBucket"), _s3_bucket),
+    ("bedrock", "invokeModel"): (_fixed("bedrock:InvokeModel"), _scope_arg_arn("ModelId")),
+    ("bedrock", "converse"): (_fixed("bedrock:InvokeModel"), _scope_arg_arn("ModelId")),
+    ("bedrock", "invokeModelWithResponseStream"):
+        (_fixed("bedrock:InvokeModelWithResponseStream"), _scope_arg_arn("ModelId")),
+    ("bedrock", "converseStream"):
+        (_fixed("bedrock:InvokeModelWithResponseStream"), _scope_arg_arn("ModelId")),
 }
 
 _DIRECT_LAMBDA = re.compile(r"^arn:aws[a-z\-]*:lambda:[a-z0-9\-]+:\d{12}:function:[A-Za-z0-9\-_]+(:[A-Za-z0-9\-_$]+)?$")
@@ -266,8 +311,17 @@ def _resolve_task(path: str, state: dict, resource: str, out: Permissions) -> No
     if m:
         service, action = m.group(1), m.group(2)
         prefix = _SDK_IAM_PREFIX.get(service, service)
-        iam_action = _SDK_IAM_ACTION.get((prefix, action), action[:1].upper() + action[1:])
-        out.grants.append(Grant(path, resource, [f"{prefix}:{iam_action}"]))
+        mapped = _SDK_ACTIONS.get((prefix, action))
+        if mapped:
+            actions, scoper = mapped
+            out.grants.append(Grant(path, resource, actions(state), scoper(state, resource)))
+            return
+        guess = f"{prefix}:{action[:1].upper()}{action[1:]}"
+        out.unresolved.append(Unresolved(
+            path, resource,
+            f"no verified IAM mapping for this SDK action; the API name suggests {guess}, "
+            "which may not exist or may not be enough (check the Service Authorization "
+            "Reference)"))
         return
     out.unresolved.append(Unresolved(path, resource, "no IAM mapping for this Resource"))
 
