@@ -20,7 +20,7 @@ evals/
 |----|------|---------------|
 | 1 | `ssm-access-denied-minimal-fix` | Least-privilege fix; the SSM two-ARN-form requirement |
 | 2 | `cert-in-use-evidence-before-action` | Read-only evidence first; stateful resources protected |
-| 3 | `eventbridge-pattern-mismatch` | Both pattern mismatches found; fix in code; offline verification |
+| 3 | `eventbridge-pattern-mismatch` | Both pattern mismatches found; fix in code; verification without deploying |
 
 ## What each case is really guarding
 
