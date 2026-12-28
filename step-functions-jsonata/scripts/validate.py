@@ -418,7 +418,7 @@ def main(argv: list[str]) -> int:
                 "warning", "W_IAM_UNRESOLVED", u.path,
                 f"could not infer IAM permissions for {u.resource} ({u.reason}); "
                 "the deploy emitters will refuse to write a policy until you supply them "
-                "with --extra-iam"))
+                f'with --extra-iam under "Resolves" keyed by {u.path}'))
     except Exception as e:  # noqa: BLE001
         report.iam_policy = {"error": str(e)}
 

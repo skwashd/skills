@@ -548,46 +548,73 @@ EXIT_UNRESOLVED = 2
 
 def add_emit_args(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--extra-iam",
-                    help="JSON file of IAM statements to add to the execution-role policy "
-                         "(a list of statements or a policy document). Supplies permissions "
-                         "the inference could not resolve.")
+                    help="JSON file of IAM statements to add to the execution-role policy. "
+                         "A list of statements or a policy document is added as is and does "
+                         "not clear unresolved permissions. To resolve them, use an object "
+                         'whose "Resolves" maps each unresolved state path (as reported, e.g. '
+                         '"$.States.Copy") to the statements that cover it; an optional '
+                         '"Statement" list is added as well.')
     ap.add_argument("--allow-unresolved-iam", action="store_true",
-                    help="emit even though some permissions could not be inferred; "
+                    help="emit even though some permissions are still unresolved; "
                          "the role will lack them until you add them")
 
 
-def _load_extra(path: Optional[str]) -> list[dict]:
-    if not path:
-        return []
-    with open(path) as f:
-        data = json.load(f)
-    stmts = data.get("Statement", []) if isinstance(data, dict) else data
+def _check_statements(stmts: object, where: str) -> list[dict]:
     if isinstance(stmts, dict):
         stmts = [stmts]
     if not isinstance(stmts, list) or not all(isinstance(s, dict) for s in stmts):
-        raise SystemExit(f"--extra-iam {path}: expected a list of statements or a policy document")
+        raise SystemExit(f"--extra-iam {where}: expected a list of statements")
     for s in stmts:
         if not s.get("Action") and not s.get("NotAction"):
-            raise SystemExit(f"--extra-iam {path}: every statement needs an Action")
+            raise SystemExit(f"--extra-iam {where}: every statement needs an Action")
     return stmts
+
+
+def _load_extra(path: Optional[str]) -> tuple[list[dict], dict[str, list[dict]]]:
+    """(statements to add, {state path: statements that resolve it})."""
+    if not path:
+        return [], {}
+    with open(path) as f:
+        data = json.load(f)
+    if isinstance(data, list):
+        return _check_statements(data, path), {}
+    if not isinstance(data, dict):
+        raise SystemExit(f"--extra-iam {path}: expected a list, a policy document or an "
+                         'object with "Resolves"')
+    additive = _check_statements(data.get("Statement", []), path)
+    resolves = data.get("Resolves", {})
+    if not isinstance(resolves, dict):
+        raise SystemExit(f'--extra-iam {path}: "Resolves" must map state paths to statements')
+    return additive, {k: _check_statements(v, f"{path} Resolves[{k!r}]")
+                      for k, v in resolves.items()}
 
 
 def policy_for_emit(doc: dict, args: argparse.Namespace, include_logging: bool = True,
                     include_xray: bool = True) -> dict:
-    """Build the policy an emitter writes, or exit if permissions are
-    unresolved and the caller has not supplied or accepted them."""
+    """Build the policy an emitter writes, or exit if any unresolved
+    permission is neither resolved by path in --extra-iam nor explicitly
+    accepted. Extra statements are always added; only a "Resolves" entry
+    for that exact state path clears an unresolved permission."""
     perms = resolve(doc)
-    extra = _load_extra(getattr(args, "extra_iam", None))
-    if perms.unresolved:
-        lines = "\n".join(f"  {u.path}: {u.resource} ({u.reason})" for u in perms.unresolved)
-        if not extra and not getattr(args, "allow_unresolved_iam", False):
+    additive, resolves = _load_extra(getattr(args, "extra_iam", None))
+    unresolved_paths = {u.path for u in perms.unresolved}
+    for path in resolves:
+        if path not in unresolved_paths:
+            print(f"WARNING: --extra-iam resolves {path}, which has no unresolved permission; "
+                  "its statements are still added", file=sys.stderr)
+    remaining = [u for u in perms.unresolved if u.path not in resolves]
+    if remaining:
+        lines = "\n".join(f"  {u.path}: {u.resource} ({u.reason})" for u in remaining)
+        if not getattr(args, "allow_unresolved_iam", False):
             print("ERROR: could not infer IAM permissions for:\n" + lines + "\n"
-                  "Supply the statements with --extra-iam FILE, or pass "
-                  "--allow-unresolved-iam to emit without them.", file=sys.stderr)
+                  'Supply them in --extra-iam under "Resolves", keyed by these state paths, '
+                  "or pass --allow-unresolved-iam to emit a role that lacks them.",
+                  file=sys.stderr)
             raise SystemExit(EXIT_UNRESOLVED)
-        print("WARNING: inferred policy does not cover:\n" + lines +
-              ("\n(statements from --extra-iam were added)" if extra else ""), file=sys.stderr)
+        print("WARNING: --allow-unresolved-iam: the role lacks permissions for:\n" + lines,
+              file=sys.stderr)
     policy = build_policy(perms, include_logging, include_xray)
+    extra = additive + [st for path in resolves for st in resolves[path]]
     policy["Statement"] = unique_sids(policy["Statement"] + [dict(st) for st in extra])
     return policy
 

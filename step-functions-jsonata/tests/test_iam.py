@@ -142,8 +142,8 @@ def test_emitters_refuse_unresolved_permissions(name, tmp_path, write_asl):
 def test_emitters_with_extra_iam_include_it_and_no_placeholders(name, tmp_path, write_asl):
     mod, _ = EMITTERS[name]
     extra = tmp_path / "extra.json"
-    extra.write_text(json.dumps([{"Effect": "Allow", "Action": ["madeup:DoThing"],
-                                  "Resource": "arn:aws:madeup:::thing/1"}]))
+    extra.write_text(json.dumps({"Resolves": {"$.States.Mystery": [
+        {"Effect": "Allow", "Action": ["madeup:DoThing"], "Resource": "arn:aws:madeup:::thing/1"}]}}))
     out = tmp_path / "out"
     assert _emit(mod, write_asl(UNKNOWN_DOC), out, "--extra-iam", str(extra)) == 0
     text = "\n".join(p.read_text() for p in out.iterdir() if p.suffix in (".tf", ".json", ".yaml", ".ts"))

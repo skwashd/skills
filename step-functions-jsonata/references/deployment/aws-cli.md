@@ -54,7 +54,7 @@ Each `${Placeholder}` in the ASL maps to an environment variable of the same nam
 
 **Caller needs `states:CreateStateMachine` + `iam:PassRole`.** Plus write permissions to the log group and the IAM role.
 
-**Unrecognised integrations block emission.** If any Task `Resource` has no IAM mapping, the emitter exits 2 and lists each state path. Supply the statements with `--extra-iam FILE`, or pass `--allow-unresolved-iam` to emit a role that knowingly lacks them.
+**Unrecognised integrations block emission.** If any Task `Resource` has no IAM mapping, the emitter exits 2 and lists each state path. Supply the statements with `--extra-iam FILE`, under `"Resolves"` keyed by each reported state path (statements outside `"Resolves"` are added but clear nothing), or pass `--allow-unresolved-iam` to emit a role that knowingly lacks them.
 
 ## Cleanup
 
