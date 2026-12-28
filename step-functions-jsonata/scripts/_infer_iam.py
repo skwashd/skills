@@ -37,6 +37,7 @@ class Grant:
     resource: str
     actions: list[str]
     resources: list[str] = field(default_factory=lambda: ["*"])
+    conditions: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -223,9 +224,6 @@ _RULES: list[tuple[re.Pattern[str], list[str], Callable[[dict, str], list[str]]]
 
     (re.compile(_P + r"apigateway:invoke(\.waitForTaskToken)?$"), ["execute-api:Invoke"], _wildcard),
 
-    (re.compile(_P + r"http:invoke$"),
-     ["events:RetrieveConnectionCredentials",
-      "secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"], _wildcard),
 ]
 
 # Generic AWS SDK integration: arn:aws:states:::aws-sdk:SVC:ACTION
@@ -296,9 +294,55 @@ _SDK_ACTIONS: dict[tuple[str, str], tuple[Callable[[dict], list[str]],
 _DIRECT_LAMBDA = re.compile(r"^arn:aws[a-z\-]*:lambda:[a-z0-9\-]+:\d{12}:function:[A-Za-z0-9\-_]+(:[A-Za-z0-9\-_$]+)?$")
 
 
+_HTTP_INVOKE = re.compile(_P + r"http:invoke$")
+
+
+def _resolve_http(path: str, state: dict, resource: str, out: Permissions) -> None:
+    """HTTP Task: the AWS HTTP Task page lists states:InvokeHTTPEndpoint (on
+    the state machine's own ARN, optionally limited by the states:HTTPMethod
+    and states:HTTPEndpoint condition keys), events:RetrieveConnectionCredentials
+    on the connection, and Secrets Manager reads on the connection's secret."""
+    p = _partition(resource)
+    args = state.get("Arguments") if isinstance(state.get("Arguments"), dict) else {}
+    cond: dict = {}
+    method = _static(args.get("Method"))
+    if method:
+        cond.setdefault("StringEquals", {})["states:HTTPMethod"] = method
+    endpoint = _static(args.get("ApiEndpoint"))
+    if endpoint and "QueryParameters" not in args:
+        # With QueryParameters the endpoint the condition sees may differ from
+        # ApiEndpoint, so only an endpoint used as written is pinned.
+        cond.setdefault("StringEquals", {})["states:HTTPEndpoint"] = endpoint
+    out.grants.append(Grant(path, resource, ["states:InvokeHTTPEndpoint"],
+                            [SELF_STATE_MACHINE], cond))
+    # The connection can be named in InvocationConfig (which AWS recommends
+    # for public and private HTTPS calls) or in Authentication. Grant every
+    # literal connection ARN; any computed one widens the grant to "*".
+    conns: list[str] = []
+    computed = False
+    for block in ("InvocationConfig", "Authentication"):
+        cfg = args.get(block)
+        if not isinstance(cfg, dict) or "ConnectionArn" not in cfg:
+            continue
+        conn = _static(cfg.get("ConnectionArn"))
+        if conn and conn.startswith("arn:"):
+            if conn not in conns:
+                conns.append(conn)
+        else:
+            computed = True
+    out.grants.append(Grant(path, resource, ["events:RetrieveConnectionCredentials"],
+                            conns if conns and not computed else ["*"]))
+    out.grants.append(Grant(path, resource,
+                            ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
+                            [f"arn:{p}:secretsmanager:*:*:secret:events!connection/*"]))
+
+
 def _resolve_task(path: str, state: dict, resource: str, out: Permissions) -> None:
     if _arn.integration_pattern(resource) == _arn.ACTIVITY:
         return  # the worker polls the activity; the execution role needs nothing
+    if _HTTP_INVOKE.match(resource):
+        _resolve_http(path, state, resource, out)
+        return
     if _DIRECT_LAMBDA.match(resource):
         out.grants.append(Grant(path, resource, ["lambda:InvokeFunction"],
                                 _lambda_resources(resource, _partition(resource))))
@@ -440,7 +484,7 @@ def build_policy(perms: Permissions, include_logging: bool = True,
     statements: list[dict] = []
     seen: dict[tuple, dict] = {}
     for g in perms.grants:
-        key = (tuple(g.actions), tuple(g.resources))
+        key = (tuple(g.actions), tuple(g.resources), json.dumps(g.conditions, sort_keys=True))
         if key in seen:
             continue
         stmt = {
@@ -449,6 +493,8 @@ def build_policy(perms: Permissions, include_logging: bool = True,
             "Action": list(g.actions),
             "Resource": _resource_value(g.resources),
         }
+        if g.conditions:
+            stmt["Condition"] = g.conditions
         seen[key] = stmt
         statements.append(stmt)
     if include_logging:

@@ -140,9 +140,9 @@ Doc: https://docs.aws.amazon.com/step-functions/latest/dg/connect-api-gateway.ht
 
 | Pattern | Resource ARN | IAM actions |
 |---|---|---|
-| Invoke | `arn:aws:states:::http:invoke` | `events:RetrieveConnectionCredentials`, `secretsmanager:GetSecretValue`, `secretsmanager:DescribeSecret` on the connection's secret |
+| Invoke | `arn:aws:states:::http:invoke` | `states:InvokeHTTPEndpoint` on the state machine's own ARN (the emitters bind it from `--name`, limited by `states:HTTPMethod` and, when `ApiEndpoint` is literal and there are no `QueryParameters`, `states:HTTPEndpoint`); `events:RetrieveConnectionCredentials` on the connection ARN (from `InvocationConfig.ConnectionArn`, which AWS recommends for public and private HTTPS calls, or `Authentication.ConnectionArn`; `"*"` if either is computed); `secretsmanager:GetSecretValue` and `secretsmanager:DescribeSecret` on `arn:aws:secretsmanager:*:*:secret:events!connection/*` |
 
-Doc: https://docs.aws.amazon.com/step-functions/latest/dg/connect-third-party-apis.html
+Docs: https://docs.aws.amazon.com/step-functions/latest/dg/connect-third-party-apis.html and, for the permissions, https://docs.aws.amazon.com/step-functions/latest/dg/call-https-apis.html. Tag-based conditions (`aws:ResourceTag/...`) on `states:InvokeHTTPEndpoint` are not supported.
 
 **60-second hard cap** regardless of `TimeoutSeconds`. Failure raises `States.Http.Socket`.
 
