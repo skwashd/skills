@@ -372,7 +372,7 @@ tflint --recursive --config "$(pwd)/.tflint.hcl"
 
 `terraform fmt` ensures consistent formatting. `terraform validate` catches syntax and reference errors. `tflint` runs both the AWS and dave-says rulesets configured below.
 
-Pass the root config as an **absolute** `--config` path. `tflint --recursive` otherwise loads `.tflint.hcl` from each module directory, so a nested module without its own config runs without the AWS and dave-says rulesets and its findings go missing. `scripts/validate.sh` does this automatically unless you pass your own `--config` or set `TFLINT_CONFIG_FILE`.
+Pass the root config as an **absolute** `--config` path. `tflint --recursive` otherwise loads `.tflint.hcl` from each module directory, so a nested module without its own config runs without the AWS and dave-says rulesets and its findings go missing. `scripts/validate.sh` does this automatically. If you pass your own `--config FILE` (or `--config=FILE`, `-c FILE`, `-cFILE`), it is made absolute and used for `--init` as well as the lint, so the plugins that config declares are the ones installed; setting `TFLINT_CONFIG_FILE` turns the root default off.
 
 Use `tflint --fix` to auto-correct fixable issues. As of dave-says `0.4.0` four rules are autofixable:
 

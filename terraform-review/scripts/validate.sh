@@ -34,10 +34,20 @@
 # not from the directory you started in, so a nested module without its own
 # config would silently run without the AWS and dave-says rulesets. When a
 # root `.tflint.hcl` exists, this script passes its absolute path to every
-# tflint call (init, lint and fix) so the whole tree shares it. It does not
-# do this when you pass your own --config/-c or set TFLINT_CONFIG_FILE, or
-# when TFLINT_PER_MODULE_CONFIG=1, which keeps per-directory configs and
-# initialises them all with `tflint --recursive --init`.
+# tflint call (init, lint and fix) so the whole tree shares it.
+#
+# Your own config (`--config FILE`, `--config=FILE`, `-c FILE` or `-cFILE`)
+# replaces the root default and is passed the same way: made absolute
+# against the directory you ran from, then given once to init, lint and fix,
+# so the plugins it declares are the ones installed. Give it at most once.
+# TFLINT_CONFIG_FILE is left to tflint and suppresses the root default, and
+# TFLINT_PER_MODULE_CONFIG=1 keeps per-directory configs and initialises
+# them all with `tflint --recursive --init`. Other arguments go to the lint
+# (or fix) call only, never to init.
+#
+# Exit codes: tflint's or terraform's own, 127 when neither terraform nor
+# tofu is found, and 64 for a usage error (a config flag without a value, or
+# more than one config).
 
 set -euo pipefail
 
@@ -56,22 +66,56 @@ fi
 FIX=0
 TFLINT_ARGS=()
 
-USER_CONFIG=0
-for arg in "$@"; do
-  case "$arg" in
-    --fix) FIX=1 ;;
-    --config|--config=*|-c|-c?*) USER_CONFIG=1; TFLINT_ARGS+=("$arg") ;;
-    *) TFLINT_ARGS+=("$arg") ;;
+usage_error() {
+  echo "error: $1" >&2
+  exit 64
+}
+
+USER_CONFIG=""
+set_user_config() {
+  # $1 = the flag as typed, $2 = its value (possibly missing)
+  if [ -n "$USER_CONFIG" ]; then
+    usage_error "config given more than once (already $USER_CONFIG)"
+  fi
+  case "${2-}" in
+    "" | -*) usage_error "$1 needs a config file path" ;;
+    /*) USER_CONFIG=$2 ;;
+    *) USER_CONFIG="$PWD/$2" ;;
   esac
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --fix) FIX=1 ;;
+    --config | -c)
+      flag=$1
+      shift
+      set_user_config "$flag" "${1-}"
+      ;;
+    --config=*) set_user_config --config "${1#--config=}" ;;
+    -c?*) set_user_config -c "${1#-c}" ;;
+    *) TFLINT_ARGS+=("$1") ;;
+  esac
+  shift
 done
 
 CONFIG_ARGS=()
 INIT_ARGS=(--init)
-if [ "${TFLINT_PER_MODULE_CONFIG:-0}" = "1" ]; then
+if [ -n "$USER_CONFIG" ]; then
+  CONFIG_ARGS=(--config "$USER_CONFIG")
+elif [ "${TFLINT_PER_MODULE_CONFIG:-0}" = "1" ]; then
   INIT_ARGS=(--recursive --init)
-elif [ "$USER_CONFIG" -eq 0 ] && [ -z "${TFLINT_CONFIG_FILE:-}" ] && [ -f .tflint.hcl ]; then
-  CONFIG_ARGS=(--config "$(pwd)/.tflint.hcl")
+elif [ -z "${TFLINT_CONFIG_FILE:-}" ] && [ -f .tflint.hcl ]; then
+  CONFIG_ARGS=(--config "$PWD/.tflint.hcl")
 fi
+
+# Print a command the way it runs, quoting arguments that contain spaces.
+show() {
+  printf '==> %s' "$1"
+  shift
+  [ "$#" -gt 0 ] && printf ' %q' "$@"
+  printf '\n'
+}
 
 if [ "$FIX" -eq 1 ]; then
   echo "==> $TF_BIN fmt -recursive (rewriting)"
@@ -84,15 +128,15 @@ fi
 echo "==> $TF_BIN validate"
 "$TF_BIN" validate
 
-echo "==> tflint ${INIT_ARGS[*]} ${CONFIG_ARGS[*]+"${CONFIG_ARGS[*]}"}"
-tflint "${INIT_ARGS[@]}" ${CONFIG_ARGS[@]+"${CONFIG_ARGS[@]}"}
+INIT_CMD=(tflint "${INIT_ARGS[@]}" ${CONFIG_ARGS[@]+"${CONFIG_ARGS[@]}"})
+LINT_CMD=(tflint --recursive)
+[ "$FIX" -eq 1 ] && LINT_CMD+=(--fix)
+LINT_CMD+=(${CONFIG_ARGS[@]+"${CONFIG_ARGS[@]}"} ${TFLINT_ARGS[@]+"${TFLINT_ARGS[@]}"})
 
-if [ "$FIX" -eq 1 ]; then
-  echo "==> tflint --recursive --fix ${CONFIG_ARGS[*]+"${CONFIG_ARGS[*]}"}"
-  tflint --recursive --fix ${CONFIG_ARGS[@]+"${CONFIG_ARGS[@]}"} ${TFLINT_ARGS[@]+"${TFLINT_ARGS[@]}"}
-else
-  echo "==> tflint --recursive ${CONFIG_ARGS[*]+"${CONFIG_ARGS[*]}"}"
-  tflint --recursive ${CONFIG_ARGS[@]+"${CONFIG_ARGS[@]}"} ${TFLINT_ARGS[@]+"${TFLINT_ARGS[@]}"}
-fi
+show "${INIT_CMD[@]}"
+"${INIT_CMD[@]}"
+
+show "${LINT_CMD[@]}"
+"${LINT_CMD[@]}"
 
 echo "✅ All checks passed."
