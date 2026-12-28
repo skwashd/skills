@@ -11,3 +11,15 @@ updates:
     labels:
       - "dependencies"
       - "actions"
+
+  # Test dependencies for CI (pyproject.toml and uv.lock at the root). The
+  # skills' own requirements.txt files are install instructions, not locks.
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+    labels:
+      - "dependencies"
+      - "python"

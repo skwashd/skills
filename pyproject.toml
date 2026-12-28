@@ -1,0 +1,29 @@
+# Test tooling for this repository's CI and local runs. It is not a package
+# and does not replace the skills' own requirements.txt files, which stay the
+# install instructions for each skill's scripts.
+#
+#   uv sync --locked && uv run pytest -q step-functions-jsonata/tests
+#
+# The evaluation runners are deliberately absent: their tests use a fake
+# model client, and no model SDK is installed here.
+[project]
+name = "skwashd-skills-tests"
+version = "0"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+test = [
+  "pytest>=8",
+  # step-functions-jsonata: requirements.txt and requirements-dev.txt
+  "jsonschema>=4.0",
+  "jsonata-python>=0.7",
+  "pyyaml>=6",
+]
+
+[tool.uv]
+package = false
+default-groups = ["test"]
+# Matches the 3-day Dependabot cooldown: a release must have been on PyPI
+# this long before a lock can pick it up.
+exclude-newer = "3 days"
