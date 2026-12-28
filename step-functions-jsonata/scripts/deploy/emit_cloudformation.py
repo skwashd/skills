@@ -25,6 +25,7 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..")))
 
+import _cli  # noqa: E402
 import _infer_iam  # noqa: E402
 
 
@@ -119,7 +120,7 @@ def _build_template(name: str, asl_text: str, sfn_type: str,
 
 
 def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser()
+    ap = _cli.Parser()
     ap.add_argument("--asl", required=True)
     ap.add_argument("--name", required=True)
     ap.add_argument("--type", default="STANDARD", choices=["STANDARD", "EXPRESS"])

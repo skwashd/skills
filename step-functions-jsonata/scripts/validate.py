@@ -10,7 +10,7 @@ Runs four layers, in order:
   L4  `aws stepfunctions test-state`, per state, mocked        (opt-in, needs creds)
       Every Task/Map/Parallel is mocked. Real service calls need both
       --allow-live-calls and --role-arn, and the targets are listed first.
-      L4 does not run when L1, L2 or L3 reported errors.
+      L4 runs only when L1 and L2 are clean and L3 returned OK.
 
 Exit codes:
   0  clean: L1, L2 and L3 passed (and L4, when requested)
@@ -23,6 +23,8 @@ Exit codes:
      require AWS validation must treat 3 as a failure.
   4  setup error: a required dependency (jsonschema or jsonata-python) is
      missing, so nothing was validated. Install requirements.txt.
+  64 usage error: bad or missing arguments, so nothing was read. Never a
+     pass; distinct from 2 so a caller accepting warnings cannot accept it.
 
 Usage:
   python scripts/validate.py workflow.asl.json
@@ -50,6 +52,7 @@ import _graph_analyze  # noqa: E402
 import _infer_iam      # noqa: E402
 import _jsonata_syntax as _jsyntax  # noqa: E402
 import _probe_creds    # noqa: E402
+import _cli            # noqa: E402
 
 
 EXIT_SETUP = 4
@@ -351,7 +354,7 @@ def _has_blocking_errors(report: ValidateReport) -> bool:
 
 
 def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(description="Validate a JSONata-mode Step Functions ASL file.")
+    ap = _cli.Parser(description="Validate a JSONata-mode Step Functions ASL file.")
     ap.add_argument("path", help="path to the ASL JSON file")
     ap.add_argument("--target-type", choices=["STANDARD", "EXPRESS"], default="STANDARD")
     ap.add_argument("--test-states", action="store_true",
