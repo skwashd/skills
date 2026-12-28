@@ -447,9 +447,19 @@ def main(argv: list[str]) -> int:
                     "message": f"unexpected validate-state-machine-definition result: {res.result!r}",
                 }]
             if args.test_states:
+                # test-state runs only after AWS accepted the definition. An
+                # unavailable, failed or unexpected L3 result carries no
+                # ERROR diagnostic of its own, so checking diagnostics alone
+                # would let live calls (which can write) run unvalidated.
                 if _has_blocking_errors(report):
                     report.test_state_skipped_reason = (
                         "earlier layers reported errors; fix them before test-state")
+                elif report.aws_validate_result != "OK":
+                    report.test_state_skipped_reason = (
+                        f"AWS validation result was {report.aws_validate_result or 'empty'}, not OK"
+                        + (f" ({report.aws_validate_unavailable_reason})"
+                           if report.aws_validate_unavailable_reason else "")
+                        + "; test-state runs only after AWS accepts the definition")
                 else:
                     import _aws_test_state
                     report.live_call_targets = [
@@ -467,10 +477,15 @@ def main(argv: list[str]) -> int:
             report.aws_validate_unavailable_reason = f"no credentials: {reason}"
             report.aws_validate_result = "SKIPPED"
             report.dynamic_skipped = True
+            if args.test_states:
+                report.test_state_skipped_reason = (
+                    f"AWS validation did not run (no credentials: {reason})")
     else:
         report.aws_validate_unavailable_reason = "--no-aws specified"
         report.aws_validate_result = "SKIPPED"
         report.dynamic_skipped = True
+        if args.test_states:
+            report.test_state_skipped_reason = "--no-aws specified"
 
     report.layers = _layer_status(report, args.test_states)
 

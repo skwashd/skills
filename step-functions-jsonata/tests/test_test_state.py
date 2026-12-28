@@ -80,3 +80,80 @@ def test_invalid_definition_makes_no_test_state_calls(write_asl, creds_ok, aws_o
     assert aws_ok.calls("test-state") == []
     out = json.loads(capsys.readouterr().out)
     assert "earlier layers" in out["test_state_skipped_reason"]
+
+
+# -- test-state needs an explicit AWS validation OK -------------------------
+
+LIVE = ["--test-states", "--allow-live-calls", "--role-arn", ROLE, "--json"]
+
+
+@pytest.mark.parametrize("how", ["timeout", "access-denied"])
+def test_unavailable_validation_blocks_live_calls(how, write_asl, creds_ok, fake_aws,
+                                                  monkeypatch, capsys):
+    if how == "timeout":
+        import subprocess
+        import _aws_validate
+
+        def timeout(*a, **k):
+            raise subprocess.TimeoutExpired(cmd="aws", timeout=1)
+        monkeypatch.setattr(_aws_validate.subprocess, "run", timeout)
+    else:
+        fake_aws.reply("validate-state-machine-definition", rc=254, stdout="",
+                       stderr="An error occurred (AccessDeniedException): not authorized")
+    rc = validate.main([str(write_asl(_doc())), *LIVE])
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 3
+    assert fake_aws.calls("test-state") == []
+    assert "UNAVAILABLE, not OK" in out["test_state_skipped_reason"]
+    assert out["layers"]["L4"] == "skipped"
+
+
+@pytest.mark.parametrize("reply", [
+    {"stdout": {"result": "FAIL", "diagnostics": []}},
+    {"stdout": {"result": "MAYBE", "diagnostics": []}},
+    {"stdout": {"diagnostics": []}},
+])
+def test_failed_or_unexpected_validation_blocks_live_calls(reply, write_asl, creds_ok,
+                                                           fake_aws, capsys):
+    fake_aws.reply("validate-state-machine-definition", **reply)
+    rc = validate.main([str(write_asl(_doc())), *LIVE])
+    assert rc == 1
+    assert fake_aws.calls("test-state") == []
+    assert json.loads(capsys.readouterr().out)["test_state_skipped_reason"]
+
+
+def test_local_error_blocks_live_calls_even_when_aws_accepts(write_asl, creds_ok, aws_ok,
+                                                             capsys):
+    doc = _doc()
+    doc["States"]["Invoke"]["Next"] = "Nowhere"
+    rc = validate.main([str(write_asl(doc)), *LIVE])
+    assert rc == 1
+    assert aws_ok.calls("test-state") == []
+
+
+def test_validation_ok_sends_role_to_eligible_tasks_only(write_asl, creds_ok, aws_ok):
+    doc = _doc()
+    doc["States"]["Send"].pop("End")
+    doc["States"]["Send"]["Next"] = "Child"
+    doc["States"]["Child"] = {
+        "Type": "Task", "Resource": "arn:aws:states:::states:startExecution.sync:2",
+        "Arguments": {"StateMachineArn": "arn:aws:states:us-east-1:123456789012:stateMachine:c"},
+        "End": True}
+    validate.main([str(write_asl(doc)), *LIVE])
+    by_state = {a[a.index("--state-name") + 1]: a for a in aws_ok.calls("test-state")}
+    assert set(by_state) == set(TASKS) | {"Child"}
+    for name in TASKS:
+        assert by_state[name][by_state[name].index("--role-arn") + 1] == ROLE
+        assert "--mock" not in by_state[name]
+    assert "--mock" in by_state["Child"] and "--role-arn" not in by_state["Child"]
+
+
+@pytest.mark.parametrize("flags", [["--no-aws"], []])
+def test_skip_reason_is_recorded_when_validation_cannot_run(flags, write_asl, capsys,
+                                                            monkeypatch):
+    import _probe_creds
+    monkeypatch.setattr(_probe_creds, "probe", lambda *a, **k: (False, "no_credentials_configured"))
+    rc = validate.main([str(write_asl(_doc())), "--test-states", "--json", *flags])
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 3
+    assert out["test_state_skipped_reason"]
