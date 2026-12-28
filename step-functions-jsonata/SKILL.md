@@ -80,6 +80,7 @@ For every JSONata expression, follow `references/jsonata-conversion.md`. Key rul
 Run the validator. Do not hand the file to the user until layers L1 and L2 pass.
 
 ```bash
+pip install -r requirements.txt   # once: jsonschema and jsonata-python are required
 python scripts/validate.py path/to/statemachine.asl.json
 ```
 
@@ -90,9 +91,9 @@ The validator runs four layers:
 | L1 | JSON Schema (JSONata-only) | yes | **yes** |
 | L2 | Graph + JSONata syntax + `$states` scope + IAM inference | yes | **yes** |
 | L3 | `aws stepfunctions validate-state-machine-definition` | needs creds | if creds present |
-| L4 | `aws stepfunctions test-state` per state (with mocks) | needs creds | opt-in with `--test-states` |
+| L4 | `aws stepfunctions test-state` per state, every Task/Map/Parallel mocked | needs creds | opt-in with `--test-states`; runs only when L1–L2 are clean and L3 returned `OK` (skipped, with the reason, if validation failed, timed out or was denied) |
 
-The validator probes for AWS credentials and skips L3/L4 with a clear banner if none are found. Exit codes: `0` = clean, `1` = errors, `2` = warnings-only, `3` = clean locally but dynamic layers skipped.
+The validator probes for AWS credentials and skips L3/L4 with a clear banner if none are found. Exit codes: `0` = clean, `1` = errors (including AWS returning `FAIL` or an unexpected result), `2` = warnings only with every layer run, `3` = no errors found but L3 did not run (no credentials, `--no-aws`, or the AWS call was unavailable). `4` = setup error: a required dependency is missing and nothing was validated — install `requirements.txt` and re-run; never treat it as a pass. `64` = usage error (bad or missing arguments, nothing was read). Treat `3` as incomplete validation: say so when handing off, and treat it as a failure whenever the user needs AWS-validated output. The `--json` output includes a `layers` status for L1–L4.
 
 If the validator reports errors, fix them and re-run. Do not present the state machine as complete while L1 or L2 errors remain.
 
@@ -108,7 +109,17 @@ Only emit deployment scaffolding when the user asks. When they do, ask which IaC
 | CloudFormation | `scripts/deploy/emit_cloudformation.py` | `references/deployment/cloudformation.md` |
 | Plain AWS CLI | `scripts/deploy/emit_cli.py` | `references/deployment/aws-cli.md` |
 
-Each emitter takes the validated ASL path and a few config flags and writes the IaC file plus an execution-role IAM policy inferred from the Task `Resource` ARNs.
+Each emitter takes the validated ASL path and a few config flags and writes the IaC file plus an execution-role IAM policy inferred from the Task `Resource` ARNs. Targets given as literals in `Arguments` (function ARN, table name, topic ARN, queue URL, S3 bucket and prefix, model ARN) are scoped to that resource; JSONata or `${Placeholder}` targets fall back to `"*"`. A Distributed Map's own child-execution permissions are scoped to the state machine's ARN, built from `--name`.
+
+Generic `aws-sdk:` integrations are granted only from a verified mapping (`references/service-integrations.md` lists them); the API name is not trusted as an IAM action, so any other SDK action counts as unresolved. If any permission cannot be inferred, the validator warns (`W_IAM_UNRESOLVED`, with the state path) and every emitter **refuses to write** (exit 2; a usage error exits 64) rather than emitting a role that silently lacks it. Resolve it with `--extra-iam that.json`, keying the statements by the reported state path:
+
+```json
+{"Resolves": {"$.States.Copy": [
+  {"Effect": "Allow", "Action": ["s3:GetObject"], "Resource": "arn:aws:s3:::src/*"},
+  {"Effect": "Allow", "Action": ["s3:PutObject"], "Resource": "arn:aws:s3:::dst/*"}]}}
+```
+
+Only the listed paths are cleared. A plain list of statements (or a policy document, or a `"Statement"` list next to `"Resolves"`) is added to the policy but clears nothing, so an unrelated statement can never release the guard. Use `--allow-unresolved-iam` only when the user explicitly accepts a role that will lack the remaining permissions; every remaining path is then listed, and say so in the handoff.
 
 ---
 
@@ -218,8 +229,18 @@ The validator enforces this. **None of these may appear in any ASL this skill pr
 # Validate a single file (default)
 python scripts/validate.py workflow.asl.json
 
-# Validate and run AWS dynamic per-state tests (opt-in; needs credentials)
+# Validate and run AWS dynamic per-state tests (opt-in; needs credentials).
+# Every Task, Map and Parallel is mocked, so nothing is invoked.
 python scripts/validate.py workflow.asl.json --test-states
+
+# Same, with realistic per-state mocks so transforms see real field values.
+# mocks.json maps state name → result value, or a full mock object
+# ({"result": ..., "fieldValidationMode": "STRICT"} or {"errorOutput": ...}).
+python scripts/validate.py workflow.asl.json --test-states --mocks mocks.json
+
+# Only when the user explicitly asks for real calls: request-response Tasks
+# really run (writes write, publishes publish). Targets are listed first.
+python scripts/validate.py workflow.asl.json --test-states --allow-live-calls --role-arn <role-arn>
 
 # Validate expecting an Express target (stricter — rejects .sync, .waitForTaskToken, Distributed Map)
 python scripts/validate.py workflow.asl.json --target-type EXPRESS
@@ -261,6 +282,7 @@ scripts/_infer_iam.py                            Internal: Resource ARN → IAM 
 scripts/_probe_creds.py                          Internal: AWS credential probe
 scripts/_aws_validate.py                         Internal: wraps validate-state-machine-definition
 scripts/_aws_test_state.py                       Internal: wraps test-state with mocks
+scripts/_arn.py                                  Internal: Task Resource → integration pattern
 scripts/render_mermaid.py                        Mermaid diagram for review
 scripts/deploy/emit_{terraform,sam,cdk,cloudformation,cli}.py   On-demand IaC emitters
 templates/                                       Canonical starting points (read these before authoring)

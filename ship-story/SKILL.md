@@ -194,7 +194,7 @@ harder to quietly narrow the definition of done afterwards.
 ### 6. Watch the checks
 
 ```bash
-gh pr checks --watch --fail-fast
+gh pr checks --watch
 ```
 
 Use this rather than `gh run watch`. Two reasons, both of which matter in an
@@ -207,20 +207,37 @@ agent session:
   the run failed** unless you pass `--exit-status`. Relying on it means walking straight
   past a red pipeline into the merge step.
 
-`--fail-fast` stops at the first failure, which also guarantees the run has finished
-before you ask for its logs — `gh run view` refuses to return logs for a run still in
-progress.
+Don't add `--fail-fast`. It stops watching at the first failed check while other jobs
+in the same workflow run may still be going, and `gh run view` refuses to return logs
+for a run that is still in progress.
 
-**When it fails, read the logs. Do not guess.**
+**When it fails, read the logs of the check that failed. Do not guess.** Find the run
+from the failed check itself, not from "the newest run on this branch". That run may be
+a docs workflow that passed, or a run for a commit pushed since.
 
 ```bash
-run_id=$(gh run list --branch "$(git rev-parse --abbrev-ref HEAD)" \
-  --limit 1 --json databaseId --jq '.[0].databaseId')
-gh run view "$run_id" --log-failed
+head_sha=$(gh pr view --json headRefOid --jq .headRefOid)
+gh pr checks --json name,bucket,link,workflow \
+  --jq '.[] | select(.bucket == "fail") | [.workflow, .name, .link] | @tsv'
 ```
 
-The explicit `run_id` is not optional: `gh run view --log-failed` also requires a run ID
-non-interactively, for the same reason as above.
+Each failed GitHub Actions check links to
+`https://github.com/<owner>/<repo>/actions/runs/<run-id>/job/<job-id>`. Take the run ID
+from that link and confirm it belongs to the PR's current head commit before reading
+its logs:
+
+```bash
+gh run view <run-id> --json headSha,status,attempt --jq '[.headSha, .status, .attempt] | @tsv'
+# headSha must equal $head_sha; status must be "completed" (if not, `gh run watch <run-id>`)
+gh run view <run-id> --log-failed
+```
+
+The explicit run ID is not optional: `gh run view --log-failed` also requires one
+non-interactively, for the same reason as above. If the run was re-run, `--attempt <n>`
+selects the attempt that failed. If you pushed again since, the old failure is stale:
+wait for the checks on the new head. A failed check whose link is not an Actions run
+(an external CI or app check) has no `gh run` logs. Open its link, or report its name
+and link.
 
 That gives you the failing job's output directly. Read it, form a specific hypothesis
 about the cause, fix that, and push. Never push a speculative change hoping the result
@@ -232,12 +249,15 @@ Other useful invocations:
 ```bash
 gh run list --limit 5
 gh run view <run-id> --log
-gh pr checks --json name,state,bucket
+gh run view <run-id> --job <job-id> --log
+gh pr checks --json name,state,bucket,link,workflow
 ```
 
 ### 7. Merge
 
-Confirm with the user before merging. Then:
+Confirm with the user before merging. Note the work item's current status first: if
+the merge's automation closes it and verification then fails, step 9 restores it.
+Then:
 
 ```bash
 gh pr merge --merge --delete-branch
@@ -302,12 +322,27 @@ reported is more useful than one reported as complete that fails when shown to s
 Include anything your verification wrote — test records created, messages received — so
 the user can clean up if they need to.
 
-Then close the work item per the adapter, with a comment recording what was verified.
-Once every criterion has passed, this is the expected end of the task, not a step to ask
-about — make the transition. If a criterion failed, leave the item open and say so.
-**Check first whether the merge already closed or transitioned it** — several trackers
-do this automatically, and re-closing or re-transitioning an already-closed item is
-noise, not a safety net. Verify the end state rather than assuming either way.
+Then reconcile the work item per the adapter, with one comment recording what was
+verified. Once every criterion has passed, this is the expected end of the task, not a
+step to ask about — make the transition. If a criterion failed, the item must end up
+**open**, and the report must say so.
+
+**Read the item's current state first.** GitHub and Linear can close or transition it
+automatically on merge (a linked branch, a closing keyword, workspace automation), which
+happens before deployment and verification. That state says the PR merged, not that the
+story passed. So:
+
+- **Passed, still open** → close or transition it per the adapter.
+- **Passed, already closed** → post the comment only. Re-closing is noise.
+- **Failed, still open** → leave it open and post the comment.
+- **Failed, but the merge closed or transitioned it** → reopen it, or move it back to the
+  status it had before the merge, with a comment naming the criterion that failed. This
+  is the item this task is shipping, so no confirmation is needed. If you cannot (no
+  permission, a workflow that forbids the move), say plainly in the report that the
+  tracker shows it closed although verification failed.
+
+Read the item back afterwards to confirm the end state rather than assuming it, and post
+the verification comment once (a `--comment` on the close or reopen counts).
 
 ## Hitting the permissions boundary
 

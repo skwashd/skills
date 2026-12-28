@@ -25,6 +25,7 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..")))
 
+import _cli  # noqa: E402
 import _infer_iam  # noqa: E402
 
 
@@ -105,12 +106,13 @@ def _find_placeholders(doc: dict) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser()
+    ap = _cli.Parser()
     ap.add_argument("--asl", required=True)
     ap.add_argument("--name", required=True)
     ap.add_argument("--type", default="STANDARD", choices=["STANDARD", "EXPRESS"])
     ap.add_argument("--outdir", required=True)
     ap.add_argument("--class-name", default=None)
+    _infer_iam.add_emit_args(ap)
     args = ap.parse_args(argv)
 
     with open(args.asl) as f:
@@ -128,20 +130,21 @@ def main(argv: list[str]) -> int:
     subs_lines = [f"        {p}: props.{p.lower()}," for p in placeholders] or \
                  ["        // (no substitutions)"]
 
-    policy = _infer_iam.infer_policy(doc, include_logging=True, include_xray=True)
-    stmts_ts: list[str] = []
-    for stmt in policy["Statement"]:
-        actions = [a for a in stmt.get("Action", []) if not a.startswith("#")]
-        if not actions:
-            continue
-        stmts_ts.append(
-            f"    role.addToPolicy(new iam.PolicyStatement({{\n"
-            f"      sid: {json.dumps(stmt.get('Sid', ''))},\n"
-            f"      effect: iam.Effect.ALLOW,\n"
-            f"      actions: {json.dumps(actions)},\n"
-            f"      resources: [{json.dumps(stmt.get('Resource', '*'))}],\n"
-            f"    }}));"
-        )
+    policy = _infer_iam.policy_for_emit(doc, args, include_logging=True, include_xray=True)
+    # The state machine's own ARN, from its fixed name and the stack's tokens.
+    self_ts = {json.dumps(k): f"`{v}`" for k, v in _infer_iam.self_arns(
+        "arn:${cdk.Aws.PARTITION}:states:${cdk.Aws.REGION}:${cdk.Aws.ACCOUNT_ID}:", args.name).items()}
+
+    def stmt_ts(stmt: dict) -> str:
+        text = json.dumps(stmt)
+        for marker, expr in self_ts.items():
+            text = text.replace(marker, expr)
+        return _infer_iam.assert_bound(text)
+
+    stmts_ts = [
+        f"    role.addToPolicy(iam.PolicyStatement.fromJson({stmt_ts(stmt)}));"
+        for stmt in policy["Statement"]
+    ]
 
     ts = (_TS_TEMPLATE
           .replace("%CLASS%", class_name)

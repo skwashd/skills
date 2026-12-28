@@ -90,7 +90,7 @@ Concrete failure modes, grouped. Each includes the trigger, the symptom, and the
 
 **`ItemBatcher.MaxInputBytesPerBatch > 256 KiB.** Batches get rejected. Fix: cap it lower and shard.
 
-**Distributed Map without self-execution IAM.** Parent state machine needs `states:StartExecution`, `states:DescribeExecution`, `states:StopExecution`, `states:RedriveExecution` *on its own ARN*. Fix: include these in the execution role policy.
+**Distributed Map without self-execution IAM.** The parent's role needs `states:StartExecution` on its own state machine ARN and `states:DescribeExecution` on its executions (`...:execution:<name>:*`), plus `states:RedriveExecution` if you redrive Map Runs. The emitters add the first two, scoped to the state machine's own name. Fix for hand-written IaC: include them in the execution role policy.
 
 **Distributed Map label > 40 chars or non-ASCII.** Fix: restrict to `[A-Za-z0-9_-]{1,40}`.
 

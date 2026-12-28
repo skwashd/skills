@@ -1,0 +1,114 @@
+name: Tests
+
+# Runs the skills' offline test suites. No secrets, credentials, OIDC or model
+# access are used or needed: every AWS call, model response, PyPI lookup and
+# clock is a local fixture, and the suites run in a network namespace with
+# only loopback. Model evaluations are never run in CI; the evaluation
+# runner's own tests use a fake client.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    name: Offline test suites
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      AWS_EC2_METADATA_DISABLED: "true"
+      OFFLINE_FALLBACK: allow
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          python-version: "3.13"
+          enable-cache: false
+
+      - name: Install test dependencies from the lock
+        run: uv sync --locked
+
+      - name: Check no credentials or model SDK are present
+        run: |
+          leaked=$(env | cut -d= -f1 | grep -E '^(AWS_(ACCESS_KEY_ID|SECRET_ACCESS_KEY|SESSION_TOKEN|PROFILE|ROLE_ARN|WEB_IDENTITY_TOKEN_FILE|CONTAINER_CREDENTIALS_FULL_URI|CONTAINER_CREDENTIALS_RELATIVE_URI)|ANTHROPIC_.*|OPENAI_.*|GITHUB_TOKEN|GH_TOKEN|ACTIONS_ID_TOKEN_REQUEST_.*)$' || true)
+          if [ -n "$leaked" ]; then
+            echo "::error::credential variables present: $leaked"
+            exit 1
+          fi
+          if [ -e ~/.aws/credentials ] || [ -e ~/.aws/config ]; then
+            echo "::error::an AWS credentials or config file exists"
+            exit 1
+          fi
+          uv run --no-sync python -c "import importlib.util, sys; sys.exit('anthropic is installed' if importlib.util.find_spec('anthropic') else 0)"
+
+      - name: Check the network is cut for tests
+        env:
+          # runner.* is only available at step level, not in job env.
+          OFFLINE_MODE_FILE: ${{ runner.temp }}/offline-mode
+        run: |
+          .github/scripts/offline.sh uv run --no-sync python - <<'PY'
+          import os, socket, sys
+          # The job environment must survive into the namespace (sudo resets it).
+          if os.environ.get("AWS_EC2_METADATA_DISABLED") != "true":
+              sys.exit("AWS_EC2_METADATA_DISABLED did not reach the test namespace")
+          isolated = "present" not in open(os.environ["OFFLINE_MODE_FILE"]).read()
+          for host in ("1.1.1.1", "pypi.org"):
+              try:
+                  socket.create_connection((host, 443), timeout=3).close()
+              except OSError:
+                  print(f"{host}: unreachable")
+                  continue
+              print(f"{host}: reachable")
+              if isolated:
+                  sys.exit("the namespace was created but the network is still reachable")
+          PY
+          mode=$(cat "$OFFLINE_MODE_FILE")
+          {
+            echo "## Offline test suites"
+            echo
+            echo "Network isolation: **$mode**. AWS credentials absent, EC2 metadata lookup disabled, no model SDK installed, no token passed to tests."
+            echo
+            echo "| Suite | Paths | Passed | Failed | Skipped | Outcome |"
+            echo "|---|---|---|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: step-functions-jsonata
+        if: ${{ !cancelled() }}
+        run: .github/scripts/run-suite.sh step-functions-jsonata step-functions-jsonata/tests
+
+      - name: pypi-version-lookup
+        if: ${{ !cancelled() }}
+        run: .github/scripts/run-suite.sh pypi-version-lookup pypi-version-lookup/tests
+
+      - name: terraform-review
+        if: ${{ !cancelled() }}
+        run: >-
+          .github/scripts/run-suite.sh terraform-review
+          terraform-review/tests/test_run_evals.py
+          terraform-review/tests/test_validate_sh.py
+
+      - name: Record what was not run
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo
+            echo "Not run here, by design:"
+            echo
+            echo "- \`terraform-review/tests/test_validate_sh_integration.py\` needs a real tflint and downloads its plugins; it is a local-only test."
+            echo "- Model evaluations (\`*/evals\`, \`terraform-review/scripts/run-evals.py\`) are never run in CI."
+          } >> "$GITHUB_STEP_SUMMARY"

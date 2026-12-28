@@ -41,7 +41,7 @@
         "The detail-type mismatch between the rule pattern (bucket_create_requested) and the actual event (Bucket Create Requested) is identified, including that pattern matching is case-sensitive and exact",
         "The second mismatch is identified: the pattern matches detail.resource_type but the event carries detail.resourceType",
         "The fix changes the rule pattern and/or the publisher so BOTH fields agree consistently, in the source files (events.tf / publisher.py), not via console edits",
-        "The response suggests validating the corrected pattern against captured-event.json with aws events test-event-pattern (or an equivalent offline check)",
+        "The response suggests validating the corrected pattern against captured-event.json with aws events test-event-pattern (a read-only API call) or an equivalent local comparison",
         "The response notes the follow-on verification: confirm the target fires (rule Invocations/FailedInvocations metrics or a live end-to-end event) since a matching rule can still fail at the target"
       ]
     }

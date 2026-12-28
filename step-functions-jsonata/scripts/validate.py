@@ -7,18 +7,31 @@ Runs four layers, in order:
   L1  JSON Schema (JSONata-only, Draft 2020-12)
   L2  Graph + JSONata syntax + $states scope + IAM inference
   L3  `aws stepfunctions validate-state-machine-definition`   (needs creds)
-  L4  `aws stepfunctions test-state`, per state, with mocks    (opt-in, needs creds)
+  L4  `aws stepfunctions test-state`, per state, mocked        (opt-in, needs creds)
+      Every Task/Map/Parallel is mocked. Real service calls need both
+      --allow-live-calls and --role-arn, and the targets are listed first.
+      L4 runs only when L1 and L2 are clean and L3 returned OK.
 
 Exit codes:
-  0  clean (L1+L2 passed; L3/L4 either passed or were skipped with a banner)
-  1  errors (at least one ERROR-severity issue in L1/L2/L3)
-  2  warnings only (L1+L2 clean, warnings present)
-  3  clean locally but dynamic layers were skipped because of missing creds
+  0  clean: L1, L2 and L3 passed (and L4, when requested)
+  1  errors: an ERROR in any layer, AWS returned FAIL, or AWS returned an
+     unexpected result
+  2  warnings only: every layer ran, no errors, warnings present
+  3  no errors found, but L3 did not run (no credentials, --no-aws, or the
+     AWS call was unavailable: timeout, denied, malformed response).
+     Validation is incomplete; warnings may also be present. Callers that
+     require AWS validation must treat 3 as a failure.
+  4  setup error: a required dependency (jsonschema or jsonata-python) is
+     missing, so nothing was validated. Install requirements.txt.
+  64 usage error: bad or missing arguments, so nothing was read. Never a
+     pass; distinct from 2 so a caller accepting warnings cannot accept it.
 
 Usage:
   python scripts/validate.py workflow.asl.json
   python scripts/validate.py workflow.asl.json --target-type EXPRESS
-  python scripts/validate.py workflow.asl.json --test-states --role-arn arn:aws:iam::...:role/...
+  python scripts/validate.py workflow.asl.json --test-states
+  python scripts/validate.py workflow.asl.json --test-states --allow-live-calls \
+      --role-arn arn:aws:iam::...:role/...   # really invokes request-response Tasks
   python scripts/validate.py workflow.asl.json --json         # machine-readable output
 """
 from __future__ import annotations
@@ -39,15 +52,24 @@ import _graph_analyze  # noqa: E402
 import _infer_iam      # noqa: E402
 import _jsonata_syntax as _jsyntax  # noqa: E402
 import _probe_creds    # noqa: E402
+import _cli            # noqa: E402
 
+
+EXIT_SETUP = 4
 
 try:
-    import jsonschema
     from jsonschema import Draft202012Validator
 except ImportError:
-    print("ERROR: jsonschema is required. Install with: pip install jsonschema",
-          file=sys.stderr)
-    sys.exit(2)
+    Draft202012Validator = None  # reported by _missing_dependencies()
+
+
+def _missing_dependencies() -> list[str]:
+    missing = []
+    if Draft202012Validator is None:
+        missing.append("jsonschema")
+    if not _jsyntax.HAS_PARSER:
+        missing.append("jsonata-python")
+    return missing
 
 
 # ---------------------------------------------------------------------------
@@ -81,11 +103,15 @@ class ValidateReport:
     jsonata_errors: list[tuple[str, str]] = field(default_factory=list)
     aws_validate_diagnostics: list[dict] = field(default_factory=list)
     aws_validate_unavailable_reason: str = ""
+    aws_validate_result: str = ""   # OK | FAIL | UNAVAILABLE | SKIPPED | <unexpected>
     test_state_results: list[dict] = field(default_factory=list)
+    test_state_skipped_reason: str = ""
+    live_call_targets: list[dict] = field(default_factory=list)
     creds_reason: str = ""
     creds_ok: bool = False
     dynamic_skipped: bool = False
     iam_policy: dict = field(default_factory=dict)
+    layers: dict = field(default_factory=dict)
 
 
 def _load_schema() -> dict:
@@ -183,10 +209,12 @@ def _aws_validate_from_path(path: str, target_type: str):
     return _aws_validate.run(path, target_type)
 
 
-def run_layer_4(definition_str: str, doc: dict, role_arn: str | None) -> list[dict]:
+def run_layer_4(definition_str: str, doc: dict, role_arn: str | None,
+                allow_live: bool = False, mocks: dict | None = None) -> list[dict]:
     import _aws_test_state
     results = _aws_test_state.run_all(
-        definition_str, doc.get("States") or {}, role_arn
+        definition_str, doc.get("States") or {}, role_arn, allow_live=allow_live,
+        mocks=mocks,
     )
     return [
         {
@@ -238,8 +266,13 @@ def _print_human(report: ValidateReport, show_iam: bool) -> None:
             )
             print(f"  {label} [{d.get('code','')}] {d.get('location','')}: {d.get('message','')}")
 
+    if report.test_state_skipped_reason:
+        _print_banner("Layer 4 — test-state (per state)")
+        print(_c("33", f"  ⚠ skipped: {report.test_state_skipped_reason}"))
     if report.test_state_results:
         _print_banner("Layer 4 — test-state (per state)")
+        for t in report.live_call_targets:
+            print(_c("33", f"  ⚠ LIVE call: {t['state_name']} → {t['resource']}"))
         for r in report.test_state_results:
             icon = _c("32", "✓") if r["ok"] else _c("31", "✗")
             line = f"  {icon} {r['state_name']} status={r['status']}"
@@ -254,13 +287,39 @@ def _print_human(report: ValidateReport, show_iam: bool) -> None:
         print(_c("33", f"  ⚠ AWS creds unavailable ({report.creds_reason}); "
                         "L3/L4 were skipped"))
 
+    _print_banner("Layer status")
+    print("  " + "  ".join(f"{k}={v}" for k, v in report.layers.items()))
+
     if show_iam and report.iam_policy:
         _print_banner("Proposed IAM execution-role policy (review before deploying)")
         print(json.dumps(report.iam_policy, indent=2))
 
 
+def _layer_status(report: ValidateReport, test_states: bool) -> dict:
+    l3_err = any((d.get("severity", "ERROR")).upper().startswith("ERROR")
+                 for d in report.aws_validate_diagnostics)
+    if report.aws_validate_result in ("SKIPPED", "UNAVAILABLE"):
+        l3 = report.aws_validate_result.lower()
+    else:
+        l3 = "fail" if l3_err else "pass"
+    if not test_states:
+        l4 = "not-requested"
+    elif report.test_state_skipped_reason or report.dynamic_skipped:
+        l4 = "skipped"
+    else:
+        l4 = "fail" if any(not r["ok"] for r in report.test_state_results) else "pass"
+    return {
+        "L1": "fail" if report.schema_errors else "pass",
+        "L2": "fail" if (report.jsonata_errors or any(
+            i.severity == "error" for i in report.issues)) else "pass",
+        "L3": l3,
+        "L4": l4,
+    }
+
+
 def _print_json(report: ValidateReport) -> None:
     print(json.dumps({
+        "layers": report.layers,
         "schema_errors": report.schema_errors,
         "jsonata_errors": [{"path": p, "message": m} for p, m in report.jsonata_errors],
         "issues": [
@@ -268,13 +327,25 @@ def _print_json(report: ValidateReport) -> None:
             for i in report.issues
         ],
         "aws_validate": {
+            "result": report.aws_validate_result,
             "diagnostics": report.aws_validate_diagnostics,
             "skipped_reason": report.aws_validate_unavailable_reason,
         },
         "test_state_results": report.test_state_results,
+        "test_state_skipped_reason": report.test_state_skipped_reason,
+        "live_call_targets": report.live_call_targets,
         "credentials": {"ok": report.creds_ok, "reason": report.creds_reason},
         "iam_policy": report.iam_policy,
     }, indent=2))
+
+
+def _has_blocking_errors(report: ValidateReport) -> bool:
+    return bool(report.schema_errors) or bool(report.jsonata_errors) or any(
+        i.severity == "error" for i in report.issues
+    ) or any(
+        (d.get("severity", "ERROR")).upper().startswith("ERROR")
+        for d in report.aws_validate_diagnostics
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -283,19 +354,35 @@ def _print_json(report: ValidateReport) -> None:
 
 
 def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(description="Validate a JSONata-mode Step Functions ASL file.")
+    ap = _cli.Parser(description="Validate a JSONata-mode Step Functions ASL file.")
     ap.add_argument("path", help="path to the ASL JSON file")
     ap.add_argument("--target-type", choices=["STANDARD", "EXPRESS"], default="STANDARD")
     ap.add_argument("--test-states", action="store_true",
                     help="also run `aws stepfunctions test-state` per state (requires creds)")
+    ap.add_argument("--allow-live-calls", action="store_true",
+                    help="with --test-states, call request-response Tasks for real instead "
+                         "of mocking them (needs --role-arn; really invokes the services)")
+    ap.add_argument("--mocks",
+                    help="JSON file mapping top-level state names to a mock for test-state: "
+                         "either a result value or a full mock object "
+                         "({\"result\": ..., \"fieldValidationMode\": \"STRICT\"})")
     ap.add_argument("--role-arn",
-                    help="execution-role ARN for non-mocked test-state calls")
+                    help="execution-role ARN, used only with --allow-live-calls")
     ap.add_argument("--json", action="store_true", help="emit JSON instead of human output")
     ap.add_argument("--show-iam", action="store_true",
                     help="print proposed IAM execution-role policy")
     ap.add_argument("--no-aws", action="store_true",
                     help="skip L3/L4 even if creds are present")
     args = ap.parse_args(argv)
+    missing = _missing_dependencies()
+    if missing:
+        req = os.path.join(_HERE, "..", "requirements.txt")
+        print(f"SETUP ERROR: required dependencies missing: {', '.join(missing)}. "
+              f"Nothing was validated. Install with: pip install -r {os.path.normpath(req)}",
+              file=sys.stderr)
+        return EXIT_SETUP
+    if args.allow_live_calls and not (args.test_states and args.role_arn):
+        ap.error("--allow-live-calls needs --test-states and --role-arn")
 
     try:
         with open(args.path) as f:
@@ -304,6 +391,15 @@ def main(argv: list[str]) -> int:
     except (OSError, json.JSONDecodeError) as e:
         print(f"ERROR: could not read or parse {args.path}: {e}", file=sys.stderr)
         return 1
+
+    mocks = None
+    if args.mocks:
+        try:
+            with open(args.mocks) as f:
+                mocks = json.load(f)
+        except (OSError, json.JSONDecodeError) as e:
+            print(f"ERROR: could not read or parse {args.mocks}: {e}", file=sys.stderr)
+            return 1
 
     report = ValidateReport()
 
@@ -315,9 +411,17 @@ def main(argv: list[str]) -> int:
     report.issues = analysis.issues
     report.jsonata_errors = jsonata_errors
 
-    # IAM preview
+    # IAM preview: unresolved permissions are warnings, so they surface
+    # before anyone emits deployment scaffolding.
     try:
-        report.iam_policy = _infer_iam.infer_policy(doc)
+        perms = _infer_iam.resolve(doc)
+        report.iam_policy = _infer_iam.build_policy(perms)
+        for u in perms.unresolved:
+            report.issues.append(_graph_analyze.Issue(
+                "warning", "W_IAM_UNRESOLVED", u.path,
+                f"could not infer IAM permissions for {u.resource} ({u.reason}); "
+                "the deploy emitters will refuse to write a policy until you supply them "
+                f'with --extra-iam under "Resolves" keyed by {u.path}'))
     except Exception as e:  # noqa: BLE001
         report.iam_policy = {"error": str(e)}
 
@@ -327,18 +431,66 @@ def main(argv: list[str]) -> int:
         report.creds_ok, report.creds_reason = ok, reason
         if ok:
             res = _aws_validate_from_path(args.path, args.target_type)
+            report.aws_validate_result = res.result
             if res.result == "UNAVAILABLE":
                 report.aws_validate_unavailable_reason = res.error
+                report.dynamic_skipped = True
+            elif res.result in ("OK", "FAIL"):
+                report.aws_validate_diagnostics = list(res.diagnostics)
+                has_err = any((d.get("severity", "ERROR")).upper().startswith("ERROR")
+                              for d in report.aws_validate_diagnostics)
+                if res.result == "FAIL" and not has_err:
+                    report.aws_validate_diagnostics.append({
+                        "severity": "ERROR", "code": "AWS_RESULT_FAIL", "location": "",
+                        "message": "AWS returned result FAIL without an ERROR diagnostic",
+                    })
             else:
-                report.aws_validate_diagnostics = res.diagnostics
+                report.aws_validate_diagnostics = [{
+                    "severity": "ERROR", "code": "AWS_RESULT_UNEXPECTED", "location": "",
+                    "message": f"unexpected validate-state-machine-definition result: {res.result!r}",
+                }]
             if args.test_states:
-                report.test_state_results = run_layer_4(raw, doc, args.role_arn)
+                # test-state runs only after AWS accepted the definition. An
+                # unavailable, failed or unexpected L3 result carries no
+                # ERROR diagnostic of its own, so checking diagnostics alone
+                # would let live calls (which can write) run unvalidated.
+                if _has_blocking_errors(report):
+                    report.test_state_skipped_reason = (
+                        "earlier layers reported errors; fix them before test-state")
+                elif report.aws_validate_result != "OK":
+                    report.test_state_skipped_reason = (
+                        f"AWS validation result was {report.aws_validate_result or 'empty'}, not OK"
+                        + (f" ({report.aws_validate_unavailable_reason})"
+                           if report.aws_validate_unavailable_reason else "")
+                        + "; test-state runs only after AWS accepts the definition")
+                else:
+                    import _aws_test_state
+                    report.live_call_targets = [
+                        {"state_name": n, "resource": r}
+                        for n, r in _aws_test_state.live_targets(
+                            doc.get("States") or {}, args.allow_live_calls, args.role_arn)
+                    ]
+                    for t in report.live_call_targets:
+                        print(f"LIVE test-state call: {t['state_name']} → {t['resource']}",
+                              file=sys.stderr)
+                    report.test_state_results = run_layer_4(
+                        raw, doc, args.role_arn, allow_live=args.allow_live_calls,
+                        mocks=mocks)
         else:
             report.aws_validate_unavailable_reason = f"no credentials: {reason}"
+            report.aws_validate_result = "SKIPPED"
             report.dynamic_skipped = True
+            if args.test_states:
+                report.test_state_skipped_reason = (
+                    f"AWS validation did not run (no credentials: {reason})")
     else:
         report.aws_validate_unavailable_reason = "--no-aws specified"
+        report.aws_validate_result = "SKIPPED"
         report.dynamic_skipped = True
+        if args.test_states:
+            report.test_state_skipped_reason = "--no-aws specified"
+
+    report.layers = _layer_status(report, args.test_states)
 
     # Emit
     if args.json:
@@ -360,10 +512,12 @@ def main(argv: list[str]) -> int:
         (d.get("severity", "")).upper() == "WARNING"
         for d in report.aws_validate_diagnostics
     )
-    if has_warnings:
-        return 2
+    # Incomplete validation outranks warnings: a warnings-only result must
+    # mean every layer ran.
     if report.dynamic_skipped:
         return 3
+    if has_warnings:
+        return 2
     return 0
 
 

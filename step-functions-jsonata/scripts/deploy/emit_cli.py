@@ -4,9 +4,12 @@ Emit a plain AWS CLI shell script that creates or updates a Step Functions
 state machine. Useful for one-off deployments, CI pipelines without an IaC
 tool, or smoke-testing a freshly authored ASL.
 
-The emitter writes three files: a deploy.sh, the ASL file, and an inline IAM
-policy document. Substitutions (${Placeholder}) in the ASL are handled via
-envsubst on a copy of the file before upload.
+The emitter writes four files: a deploy.sh, the ASL file, an inline IAM
+policy document and render_asl.py. Substitutions (${Placeholder}) in the ASL
+are filled from environment variables by render_asl.py, which parses the ASL
+as JSON and replaces only the exact ${Name} tokens found at emit time. It does
+not use envsubst: envsubst also rewrites unbraced names such as $states and
+$count, which would corrupt every JSONata expression.
 
 Usage:
     python scripts/deploy/emit_cli.py \
@@ -27,6 +30,7 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..")))
 
+import _cli  # noqa: E402
 import _infer_iam  # noqa: E402
 
 
@@ -37,6 +41,8 @@ set -euo pipefail
 NAME="{name}"
 TYPE="{sfn_type}"
 REGION="${{AWS_REGION:-$(aws configure get region)}}"
+read -r ACCOUNT_ID CALLER_ARN < <(aws sts get-caller-identity --query '[Account,Arn]' --output text)
+PARTITION="$(echo "${{CALLER_ARN}}" | cut -d: -f2)"
 ROLE_NAME="${{NAME}}-execution-role"
 LOG_GROUP="/aws/vendedlogs/states/${{NAME}}"
 ASL_FILE="{asl_basename}"
@@ -49,8 +55,15 @@ POLICY_FILE="policy.json"
 {env_exports}
 
 RENDERED_ASL="$(mktemp)"
-trap 'rm -f "$RENDERED_ASL"' EXIT
-envsubst < "${{ASL_FILE}}" > "${{RENDERED_ASL}}"
+RENDERED_POLICY="$(mktemp)"
+trap 'rm -f "$RENDERED_ASL" "$RENDERED_POLICY"' EXIT
+# Only the listed ${{Name}} tokens are replaced; JSONata's $states, $count,
+# $myVar etc. are left alone. Fails if any listed variable is unset.
+python3 render_asl.py "${{ASL_FILE}}" "${{RENDERED_ASL}}"{placeholder_args}
+# The policy names this state machine's own ARN (Distributed Map child
+# executions) with ${{Sfn...}} tokens; fill them for this account and region.
+SfnPartition="${{PARTITION}}" SfnRegion="${{REGION}}" SfnAccountId="${{ACCOUNT_ID}}" \
+  python3 render_asl.py "${{POLICY_FILE}}" "${{RENDERED_POLICY}}" SfnPartition SfnRegion SfnAccountId
 
 # -------------------------------------------------------------------
 # Step 2: create IAM role (idempotent)
@@ -64,7 +77,7 @@ fi
 
 aws iam put-role-policy --role-name "${{ROLE_NAME}}" \
   --policy-name "${{NAME}}-inline" \
-  --policy-document "file://${{POLICY_FILE}}"
+  --policy-document "file://${{RENDERED_POLICY}}"
 
 ROLE_ARN=$(aws iam get-role --role-name "${{ROLE_NAME}}" --query Role.Arn --output text)
 
@@ -73,7 +86,7 @@ ROLE_ARN=$(aws iam get-role --role-name "${{ROLE_NAME}}" --query Role.Arn --outp
 # -------------------------------------------------------------------
 aws logs create-log-group --log-group-name "${{LOG_GROUP}}" 2>/dev/null || true
 aws logs put-retention-policy --log-group-name "${{LOG_GROUP}}" --retention-in-days 14
-LOG_GROUP_ARN="arn:aws:logs:${{REGION}}:$(aws sts get-caller-identity --query Account --output text):log-group:${{LOG_GROUP}}:*"
+LOG_GROUP_ARN="arn:${{PARTITION}}:logs:${{REGION}}:${{ACCOUNT_ID}}:log-group:${{LOG_GROUP}}:*"
 
 # -------------------------------------------------------------------
 # Step 4: create or update the state machine
@@ -106,17 +119,69 @@ fi
 """
 
 
+RENDER_ASL_PY = r'''#!/usr/bin/env python3
+"""Fill ${Name} placeholders in an ASL file from environment variables.
+
+usage: render_asl.py <in.asl.json> <out.asl.json> [Name ...]
+
+Only the exact ${Name} tokens for the listed names are replaced, and only
+inside JSON string values, so JSONata expressions such as
+{% $count($states.input.items) %} pass through untouched. A listed name
+that is not set in the environment is an error, as is any ${Name} left
+over after substitution.
+"""
+import json
+import os
+import re
+import sys
+
+
+def main(argv):
+    if len(argv) < 2:
+        sys.exit(__doc__)
+    src, dst, names = argv[0], argv[1], argv[2:]
+    missing = [n for n in names if n not in os.environ]
+    if missing:
+        sys.exit("render_asl: set these environment variables first: " + ", ".join(missing))
+    pat = re.compile(r"\$\{(" + "|".join(re.escape(n) for n in names) + r")\}") if names else None
+    leftover = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
+
+    def walk(o):
+        if isinstance(o, str):
+            return pat.sub(lambda m: os.environ[m.group(1)], o) if pat else o
+        if isinstance(o, dict):
+            return {walk(k): walk(v) for k, v in o.items()}
+        if isinstance(o, list):
+            return [walk(v) for v in o]
+        return o
+
+    with open(src) as f:
+        doc = walk(json.load(f))
+    text = json.dumps(doc, indent=2)
+    left = sorted(set(leftover.findall(text)))
+    if left:
+        sys.exit("render_asl: unresolved placeholders: " + ", ".join(left))
+    with open(dst, "w") as f:
+        f.write(text)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
+'''
+
+
 def _find_placeholders(asl_text: str) -> list[str]:
     pat = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
     return sorted(set(pat.findall(asl_text)))
 
 
 def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser()
+    ap = _cli.Parser()
     ap.add_argument("--asl", required=True)
     ap.add_argument("--name", required=True)
     ap.add_argument("--type", default="STANDARD", choices=["STANDARD", "EXPRESS"])
     ap.add_argument("--outdir", required=True)
+    _infer_iam.add_emit_args(ap)
     args = ap.parse_args(argv)
 
     with open(args.asl) as f:
@@ -129,10 +194,10 @@ def main(argv: list[str]) -> int:
         f.write(asl_text)
 
     # Policy
-    policy = _infer_iam.infer_policy(doc)
-    for stmt in policy.get("Statement", []):
-        stmt.pop("Comment", None)
-        stmt["Action"] = [a for a in stmt["Action"] if not a.startswith("#")]
+    policy = _infer_iam.policy_for_emit(doc, args)
+    # deploy.sh fills these from the caller identity before applying it.
+    _infer_iam.bind_self(policy, _infer_iam.self_arns(
+        "arn:${SfnPartition}:states:${SfnRegion}:${SfnAccountId}:", args.name))
     with open(os.path.join(args.outdir, "policy.json"), "w") as f:
         json.dump(policy, f, indent=2)
 
@@ -148,13 +213,20 @@ def main(argv: list[str]) -> int:
         sfn_type=args.type,
         asl_basename=asl_basename,
         env_exports=env_exports,
+        placeholder_args="".join(f" {p}" for p in placeholders),
     )
     sh_path = os.path.join(args.outdir, "deploy.sh")
     with open(sh_path, "w") as f:
         f.write(sh)
     os.chmod(sh_path, os.stat(sh_path).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
+    render_path = os.path.join(args.outdir, "render_asl.py")
+    with open(render_path, "w") as f:
+        f.write(RENDER_ASL_PY)
+    os.chmod(render_path, os.stat(render_path).st_mode | stat.S_IXUSR)
+
     print(f"wrote {sh_path}")
+    print(f"wrote {render_path}")
     print(f"wrote {os.path.join(args.outdir, 'policy.json')}")
     print(f"wrote {os.path.join(args.outdir, asl_basename)}")
     if placeholders:

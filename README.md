@@ -309,11 +309,12 @@ To link every private skill at the same time, run this loop:
 
 ```bash
 for skill in .private/*/; do
+  [ -d "$skill" ] || continue
   ln -sfn "${skill%/}" "$(basename "$skill")"
 done
 ```
 
-Run the loop again after you add a skill. The `-f` flag replaces a stale link. The `-n` flag stops `ln` from writing inside a directory that is already a symlink. Git shows each new symlink as untracked. If you want a clean `git status`, add the name of the symlink to `.gitignore`.
+The `[ -d ]` guard skips the unmatched pattern when `.private/` holds no skills, which otherwise creates a link literally named `*`. Run the loop again after you add a skill. The `-f` flag replaces a stale link. The `-n` flag stops `ln` from writing inside a directory that is already a symlink. Git shows each new symlink as untracked. If you want a clean `git status`, add the name of the symlink to `.gitignore`.
 
 If you cloned the repository somewhere other than `~/.claude/skills`, create the symlink in your skills directory instead:
 
@@ -397,6 +398,19 @@ External skills bring the evals of their upstream repository. `simple-english` h
 The [`skill-creator`](#skill-creator) skill in this repository can run these cases. It benchmarks the skill against a baseline run without it, and it tunes the trigger description. A full clone includes the skill, because it is one of the external skills above.
 
 For an informal pass, run each prompt in a fresh session with the skill in scope and check the output against the expectations by hand.
+
+## Tests
+
+Some skills ship scripts with their own test suites. These need no credentials, network or model access: AWS, model responses, PyPI metadata and clocks are local fixtures. The `Tests` workflow runs them on every pull request and on pushes to `main`, in a network namespace with only loopback. To run them locally with the same locked dependencies:
+
+```bash
+uv sync --locked
+uv run pytest -q step-functions-jsonata/tests
+uv run pytest -q pypi-version-lookup/tests
+uv run pytest -q terraform-review/tests
+```
+
+Run each suite in its own process. `terraform-review/tests/test_validate_sh_integration.py` runs a real `tflint` and downloads its plugins. CI leaves it out on purpose, and it skips when `tflint` is not installed. `pyproject.toml` and `uv.lock` at the root hold only these test dependencies. Each skill's `requirements.txt` is still how you install its scripts.
 
 ## Contributing
 

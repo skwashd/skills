@@ -64,7 +64,15 @@ def uploaded_at(data: dict) -> datetime.datetime | None:
     ]
     if not times:
         return None
-    return datetime.datetime.fromisoformat(min(times))
+    try:
+        parsed = datetime.datetime.fromisoformat(min(times))
+    except (TypeError, ValueError):
+        return None  # malformed: treated as AGE UNKNOWN, which fails the gate
+    return parsed if parsed.tzinfo is not None else None
+
+
+def _now() -> datetime.datetime:
+    return datetime.datetime.now(datetime.UTC)
 
 
 def main() -> int:
@@ -81,7 +89,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    now = datetime.datetime.now(datetime.UTC)
+    now = _now()
     failed = False
 
     for pkg in args.packages:
@@ -96,7 +104,11 @@ def main() -> int:
             failed = True
             continue
 
-        info = data["info"]
+        info = data.get("info") if isinstance(data, dict) else None
+        if not isinstance(info, dict) or not info.get("version"):
+            print(f"{pkg}: LOOKUP FAILED response has no info.version", file=sys.stderr)
+            failed = True
+            continue
         version = info["version"]
         yanked = bool(info.get("yanked", False))
         requires_python = info.get("requires_python") or "unspecified"

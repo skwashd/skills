@@ -22,6 +22,7 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..")))
 
+import _cli  # noqa: E402
 import _infer_iam  # noqa: E402
 
 
@@ -111,12 +112,25 @@ def _find_placeholders(doc: dict) -> list[str]:
     return sorted(tokens)
 
 
+def _policy_hcl(policy: dict) -> str:
+    """The policy as an HCL object for jsonencode(). The inline policy is a
+    separate aws_iam_role_policy resource, so it can refer to the state
+    machine's ARN without a dependency cycle; the execution ARN pattern is
+    derived from it."""
+    text = json.dumps(policy, indent=2).replace("\n", "\n  ")
+    text = text.replace(json.dumps(_infer_iam.SELF_STATE_MACHINE), "aws_sfn_state_machine.this.arn")
+    text = text.replace(json.dumps(_infer_iam.SELF_EXECUTIONS),
+                        '"${replace(aws_sfn_state_machine.this.arn, ":stateMachine:", ":execution:")}:*"')
+    return _infer_iam.assert_bound(text)
+
+
 def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser()
+    ap = _cli.Parser()
     ap.add_argument("--asl", required=True)
     ap.add_argument("--name", required=True)
     ap.add_argument("--type", default="STANDARD", choices=["STANDARD", "EXPRESS"])
     ap.add_argument("--outdir", required=True)
+    _infer_iam.add_emit_args(ap)
     args = ap.parse_args(argv)
 
     with open(args.asl) as f:
@@ -133,19 +147,14 @@ def main(argv: list[str]) -> int:
     placeholders = _find_placeholders(doc)
     subs = "\n".join(f"    # {p} = ..." for p in placeholders) or "    # (no substitutions detected)"
 
-    policy = _infer_iam.infer_policy(doc)
-    # Strip comments that infer_policy adds for unknown resources — Terraform jsonencode
-    # won't preserve them either way; ensure valid JSON.
-    for stmt in policy.get("Statement", []):
-        stmt.pop("Comment", None)
-        stmt["Action"] = [a for a in stmt["Action"] if not a.startswith("#")]
+    policy = _infer_iam.policy_for_emit(doc, args)
 
     tf = (_TERRAFORM_TEMPLATE
           .replace("%NAME%", args.name)
           .replace("%TYPE%", args.type)
           .replace("%ASL_BASENAME%", asl_basename)
           .replace("%SUBSTITUTIONS%", subs)
-          .replace("%POLICY_JSON%", json.dumps(policy, indent=2).replace("\n", "\n  ")))
+          .replace("%POLICY_JSON%", _policy_hcl(policy)))
 
     out_path = os.path.join(args.outdir, "state_machine.tf")
     with open(out_path, "w") as f:

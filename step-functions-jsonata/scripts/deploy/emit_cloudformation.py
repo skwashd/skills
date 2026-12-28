@@ -25,6 +25,7 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(_HERE, "..")))
 
+import _cli  # noqa: E402
 import _infer_iam  # noqa: E402
 
 
@@ -119,13 +120,14 @@ def _build_template(name: str, asl_text: str, sfn_type: str,
 
 
 def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser()
+    ap = _cli.Parser()
     ap.add_argument("--asl", required=True)
     ap.add_argument("--name", required=True)
     ap.add_argument("--type", default="STANDARD", choices=["STANDARD", "EXPRESS"])
     ap.add_argument("--outdir", required=True)
     ap.add_argument("--force-s3", action="store_true",
                     help="always use DefinitionS3Location (default: auto by size)")
+    _infer_iam.add_emit_args(ap)
     args = ap.parse_args(argv)
 
     with open(args.asl) as f:
@@ -140,11 +142,11 @@ def main(argv: list[str]) -> int:
     placeholders = _find_placeholders(asl_text)
     use_s3 = args.force_s3 or len(asl_text) > _INLINE_SOFT_LIMIT
 
-    policy = _infer_iam.infer_policy(json.loads(asl_text))
-    # Strip comment entries for CFN
-    for stmt in policy.get("Statement", []):
-        stmt.pop("Comment", None)
-        stmt["Action"] = [a for a in stmt["Action"] if not a.startswith("#")]
+    policy = _infer_iam.policy_for_emit(json.loads(asl_text), args)
+    # The role holds the policy and the state machine refers to the role, so
+    # the state machine's own ARN is built from its fixed name, not a Ref.
+    _infer_iam.bind_self(policy, {k: {"Fn::Sub": v} for k, v in _infer_iam.self_arns(
+        "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:", args.name).items()})
 
     template = _build_template(args.name, asl_text, args.type, placeholders, policy, use_s3)
 
